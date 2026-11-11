@@ -25,6 +25,10 @@
 #define SOL_PACKET 263
 #endif
 
+#ifndef TP_STATUS_VLAN_VALID
+#define TP_STATUS_VLAN_VALID (1 << 4)
+#endif
+
 struct br_port br_ports[BR_MAX_PORTS] = {
     { .name = "eth1", .is_trunk = 1, .pvid = 0, .vlans = {10}, .n_vlans = 1 },
     { .name = "eth2", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
@@ -88,6 +92,16 @@ static int open_port(struct br_port *p)
         return -1;
     }
 
+    {
+        int one = 1;
+
+        if (setsockopt(fd, SOL_PACKET, PACKET_AUXDATA,
+                       &one, sizeof(one)) < 0) {
+            close(fd);
+            return -1;
+        }
+    }
+
     p->fd = fd;
     return 0;
 }
@@ -127,6 +141,76 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
     if (sendto(p->fd, frame, frame_len, 0,
                (struct sockaddr *)&sll, sizeof(sll)) < 0)
         perror("sendto");
+}
+
+/*
+ * veth pairs often strip the 802.1Q header and report it through
+ * PACKET_AUXDATA instead. Rebuild the header so the rest of the switch sees
+ * exactly the same frame shape as on an interface without VLAN offload.
+ */
+static size_t restore_vlan_tag(uint8_t *frame, size_t len, uint16_t vid)
+{
+    if (len + VLAN_HLEN > FRAME_MAX)
+        return len;
+
+    memmove(frame + 16, frame + 12, len - 12);
+    frame[12] = 0x81;
+    frame[13] = 0x00;
+    frame[14] = (uint8_t)((vid >> 8) & 0x0f);
+    frame[15] = (uint8_t)(vid & 0xff);
+    return len + VLAN_HLEN;
+}
+
+static ssize_t recv_packet(struct br_port *p, uint8_t *buf, size_t cap)
+{
+    union {
+        struct cmsghdr align;
+        uint8_t data[CMSG_SPACE(sizeof(struct tpacket_auxdata))];
+    } cbuf;
+    struct iovec iov;
+    struct msghdr msg;
+    struct cmsghdr *cmsg;
+    ssize_t got;
+
+    iov.iov_base = buf;
+    iov.iov_len = cap;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.data;
+    msg.msg_controllen = sizeof(cbuf.data);
+
+    got = recvmsg(p->fd, &msg, 0);
+    if (got <= 0)
+        return got;
+
+    /* Already tagged: nothing to reconstruct. */
+    if (got >= ETH_HLEN + VLAN_HLEN &&
+        buf[12] == 0x81 && buf[13] == 0x00)
+        return got;
+
+    for (cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;
+         cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+        if (cmsg->cmsg_level != SOL_PACKET ||
+            cmsg->cmsg_type != PACKET_AUXDATA)
+            continue;
+
+        {
+            struct tpacket_auxdata aux;
+
+            memcpy(&aux, CMSG_DATA(cmsg), sizeof(aux));
+            if ((aux.tp_status & TP_STATUS_VLAN_VALID) ||
+                aux.tp_vlan_tci != 0) {
+                uint16_t vid = aux.tp_vlan_tci & VLAN_VID_MASK;
+
+                if (vid != 0)
+                    got = (ssize_t)restore_vlan_tag(buf, (size_t)got, vid);
+            }
+        }
+        break;
+    }
+
+    return got;
 }
 
 void br_forward(struct br_port *to, struct br_frame *f)
@@ -212,7 +296,7 @@ int main(void)
             if (!(pfds[i].revents & POLLIN))
                 continue;
 
-            got = recv(br_ports[i].fd, buf, sizeof(buf), 0);
+            got = recv_packet(&br_ports[i], buf, sizeof(buf));
             if (got > 0)
                 br_handle_frame(&br_ports[i], buf, (size_t)got);
         }

@@ -20,7 +20,7 @@ files:
     dest: /root/access.sh
 reload:
   - node: sw2
-    cmd: "pkill -x l2-switch 2>/dev/null; pkill -x tcpdump 2>/dev/null; true"
+    cmd: "killall l2-switch 2>/dev/null; killall tcpdump 2>/dev/null; true"
   - node: h2
     cmd: "sh /root/h2.sh"
   - node: sw1

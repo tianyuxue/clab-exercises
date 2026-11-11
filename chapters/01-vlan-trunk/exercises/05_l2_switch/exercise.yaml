@@ -23,9 +23,9 @@ run:
   node: sw2
   dest: /root/l2-switch
   stop: |
-    sh -c 'if [ -f /tmp/l2-switch.pid ]; then kill $(cat /tmp/l2-switch.pid) 2>/dev/null; rm -f /tmp/l2-switch.pid; fi; pkill -x l2-switch 2>/dev/null || true; pkill -x tcpdump 2>/dev/null || true; true'
+    sh -c 'if [ -f /tmp/l2-switch.pid ]; then kill $(cat /tmp/l2-switch.pid) 2>/dev/null; rm -f /tmp/l2-switch.pid; fi; killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; true'
   start: |
-    sh -c 'pkill -x l2-switch 2>/dev/null || true; pkill -x tcpdump 2>/dev/null || true; ip link del br0 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; sysctl -qw net.ipv6.conf.all.disable_ipv6=1 2>/dev/null || true; rm -f /tmp/eth3.pcap /tmp/eth4.pcap; setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth4 -w /tmp/eth4.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; nohup /root/l2-switch >/tmp/l2-switch.log 2>&1 & echo $! > /tmp/l2-switch.pid'
+    sh -c 'killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; ip link del br0 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; sysctl -qw net.ipv6.conf.all.disable_ipv6=1 2>/dev/null || true; rm -f /tmp/eth3.pcap /tmp/eth4.pcap; setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth4 -w /tmp/eth4.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; nohup /root/l2-switch >/tmp/l2-switch.log 2>&1 & echo $! > /tmp/l2-switch.pid'
 assertions:
   - name:
       en: br_fdb.c is implemented
