@@ -89,6 +89,6 @@ docker exec <h1> ping -c 1 -W 1 10.0.10.99
 ## 常见坑
 
 - FDB 只用 MAC 做键：VLAN10 和 VLAN20 会互相覆盖。
-- 泛洪时忘了跳过入端口：帧会在 trunk 和本地口之间来回发。
+- 泛洪时忘了跳过入端口：帧会被复制回入端口，产生重复帧和无谓转发；`br_flood` 必须显式跳过。
 - 泛洪时忘了 `port_in_vlan()`：VLAN10 的帧会从 h4 的 access 口出去。
 - 只在 access 口学习：h1 从 trunk 进来时学不到，h3 的回程会被泛洪。

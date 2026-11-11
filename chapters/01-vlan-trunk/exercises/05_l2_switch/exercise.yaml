@@ -75,18 +75,31 @@ assertions:
       en: The switch must flood the ARP broadcast, learn h3, and forward the replies.
       zh: 交换机得先泛洪 ARP 广播、学习 h3，再把回程帧转发回来。
   - name:
-      en: unknown unicast is flooded to the VLAN10 probe
-      zh: 未知单播泛洪到 VLAN10 观察口
+      en: h4 sends a broadcast on the VLAN20 port
+      zh: h4 在 VLAN20 端口发出广播
+    type: exec
+    layer: data-plane
+    node: h4
+    cmd: |
+      sh -c 'ip neigh flush all && { ping -c 1 -W 1 10.0.20.99 >/dev/null 2>&1 || true; }'
+    match:
+      exit_code: 0
+    hint:
+      en: This generates one ARP broadcast on eth3 and teaches the switch h4's MAC in VLAN20.
+      zh: 这条让 h4 在 eth3 上发一个 ARP 广播，并把 h4 的 MAC 学进 VLAN20。
+  - name:
+      en: h1 sends unknown-unicast probes
+      zh: h1 发未知单播探针
     type: exec
     layer: data-plane
     node: h1
     cmd: |
-      sh -c 'ip neigh flush all && ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1 && { ping -c 1 -W 1 10.0.10.99 >/dev/null 2>&1 || true; }'
+      sh -c 'ip neigh flush all && ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1 && ip neigh replace 10.0.10.98 lladdr 02:00:00:00:20:01 nud permanent dev eth1 && { ping -c 1 -W 1 10.0.10.99 >/dev/null 2>&1 || true; } && { ping -c 1 -W 1 10.0.10.98 >/dev/null 2>&1 || true; }'
     match:
       exit_code: 0
     hint:
-      en: This sends one frame to a MAC that never learned; it is a traffic probe, not a pass/fail check.
-      zh: 这是向一个不存在的 MAC 发一帧，用来产生未知单播流量；它本身只负责造流量。
+      en: This sends one frame to a MAC that never learned, and one to h4's MAC (only known in VLAN20). Both are traffic probes, not pass/fail checks.
+      zh: 这里向一个不存在的 MAC 发一帧，又向 h4 的 MAC（只在 VLAN20 学到）发一帧；它们只负责造流量。
   - name:
       en: eth4 sees h1's broadcast
       zh: eth4 能看到 h1 的广播
@@ -126,19 +139,6 @@ assertions:
     hint:
       en: After learning, h1->h3 frames go only to eth2, and h3->h1 replies go only to the trunk. Also check that h1 was learned on the trunk ingress.
       zh: 学习完成后，h1->h3 只走 eth2，h3->h1 只走 trunk；这同时检查 trunk 入向是否学习了 h1。
-  - name:
-      en: h4 sends a broadcast on the VLAN20 port
-      zh: h4 在 VLAN20 端口发出广播
-    type: exec
-    layer: data-plane
-    node: h4
-    cmd: |
-      sh -c 'ip neigh flush all && { ping -c 1 -W 1 10.0.20.99 >/dev/null 2>&1 || true; }'
-    match:
-      exit_code: 0
-    hint:
-      en: This generates one ARP broadcast on eth3 so the VLAN20-side capture has a positive control.
-      zh: 这条让 h4 在 eth3 上发一个 ARP 广播，给 VLAN20 侧的抓包做正向对照。
   - name:
       en: VLAN10 never leaks into the VLAN20 port
       zh: VLAN10 不会泄漏到 VLAN20 端口

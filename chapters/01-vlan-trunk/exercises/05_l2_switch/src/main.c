@@ -121,7 +121,12 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
      * Access ports always send untagged. A trunk sends tagged unless this is
      * the native VLAN (pvid); a pvid of 0 means the trunk has no native VLAN.
      */
-    if (p->is_trunk && vid != p->pvid && len + VLAN_HLEN <= sizeof(out)) {
+    if (p->is_trunk && vid != p->pvid) {
+        if (len + VLAN_HLEN > sizeof(out)) {
+            fprintf(stderr, "l2-switch: frame too large to tag on %s (%zu bytes)\n",
+                    p->name, len);
+            return;
+        }
         memcpy(out, data, 12);
         out[12] = 0x81;
         out[13] = 0x00;
@@ -150,7 +155,7 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
  */
 static size_t restore_vlan_tag(uint8_t *frame, size_t len, uint16_t vid)
 {
-    if (len + VLAN_HLEN > FRAME_MAX)
+    if (len < 12 || len + VLAN_HLEN > FRAME_MAX)
         return len;
 
     memmove(frame + 16, frame + 12, len - 12);
@@ -184,6 +189,9 @@ static ssize_t recv_packet(struct br_port *p, uint8_t *buf, size_t cap)
     if (got <= 0)
         return got;
 
+    if (msg.msg_flags & MSG_TRUNC)
+        return -1;
+
     /* Already tagged: nothing to reconstruct. */
     if (got >= ETH_HLEN + VLAN_HLEN &&
         buf[12] == 0x81 && buf[13] == 0x00)
@@ -215,7 +223,7 @@ static ssize_t recv_packet(struct br_port *p, uint8_t *buf, size_t cap)
 
 void br_forward(struct br_port *to, struct br_frame *f)
 {
-    if (to == NULL || f == NULL || to == f->in)
+    if (to == NULL || f == NULL)
         return;
     port_send(to, f->data, f->len, f->vid);
 }
@@ -228,6 +236,13 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     if (len < ETH_HLEN)
         return;
 
+    /*
+     * Admission rules, matching Linux bridge VLAN filtering:
+     * - tagged frame: its VID must be a member of the ingress port;
+     * - untagged frame: the ingress port's PVID is used, and a trunk with
+     *   pvid 0 drops it (there is no native VLAN on this trunk).
+     * An access port therefore accepts a tagged frame only for its own VLAN.
+     */
     if (len >= ETH_HLEN + VLAN_HLEN &&
         frame[12] == 0x81 && frame[13] == 0x00) {
         uint16_t tci = (uint16_t)(((uint16_t)frame[14] << 8) | frame[15]);

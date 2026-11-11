@@ -80,7 +80,9 @@ Source: <https://elixir.bootlin.com/linux/v6.12/source/net/bridge>
 ## Common pitfalls
 
 - Keying the FDB by MAC only: VLAN10 and VLAN20 overwrite each other.
-- Forgetting to skip the ingress port while flooding.
+- Forgetting to skip the ingress port while flooding: the frame is copied back
+  out the port it came from, producing duplicate traffic. `br_flood` must skip it
+  explicitly.
 - Forgetting `port_in_vlan()`: VLAN10 frames leak out h4's access port.
 - Learning only on access ports: h1 arrives on the trunk, so h3's replies get
   flooded instead of forwarded.
