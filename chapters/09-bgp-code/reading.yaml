@@ -1,0 +1,24 @@
+- title: RFC 4271 — Message Header Format
+  section: "Message Header Format"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-4.1
+  intro: build_open 和 build_keepalive 发出去的头 19 个字节，格式就在这里。
+  question: marker 填什么？Length 算不算头部？
+- title: RFC 4271 — OPEN Message Format
+  section: "OPEN Message Format"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2
+  intro: 你发出的 OPEN 有哪些字段，顺序怎么排。
+  question: version、My AS、Hold Time、BGP Identifier 依次怎么排？
+- title: RFC 4271 — UPDATE Message Format
+  section: "UPDATE Message Format"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-4.3
+  intro: build_update 要拼出的字段顺序。
+  question: ORIGIN、AS_PATH、NEXT_HOP 各自怎么编码？
+- title: RFC 4271 — KEEPALIVE Message Format
+  section: "KEEPALIVE Message Format"
+  kind: optional
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4
+  intro: 维持会话的 KEEPALIVE，整条报文只有 19 字节。
+  question: Hold Time 是 90 秒时，KEEPALIVE 该多久发一次？

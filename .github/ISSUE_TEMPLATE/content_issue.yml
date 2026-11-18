@@ -1,46 +1,38 @@
 name: Content issue
-description: Report a problem with an exercise, concept, translation, or topology
+description: 报告练习、概念文档或拓扑问题
 title: "content: "
 labels: ["content"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve the exercises. Please include the chapter and
-        exercise ID if you can. Do not paste secrets or private lab data.
+        感谢帮助改进题库。如果可以，请填写章节和练习 ID。不要粘贴密钥或私有实验数据。
   - type: input
     id: chapter
     attributes:
-      label: Chapter / exercise
-      description: For example `02-stp/01_fix_root`, or `05-bgp-basics` for a concept issue.
+      label: 章节 / 练习
+      description: 例如 `02-stp/01_fix_root`；概念问题可填写 `05-bgp-basics`。
     validations:
       required: true
   - type: dropdown
     id: kind
     attributes:
-      label: What kind of issue is it?
+      label: 问题类型
       options:
-        - Technical error (explanation, command, topology, assertion)
-        - Translation / wording
-        - Unclear or missing explanation
-        - Broken lab or image requirement
-        - Other
+        - 技术错误（解释、命令、拓扑或断言）
+        - 措辞问题
+        - 解释不清或缺失
+        - 实验或镜像要求异常
+        - 其他
     validations:
       required: true
-  - type: dropdown
-    id: language
+  - type: markdown
     attributes:
-      label: Which version?
-      options:
-        - 中文 (concept.zh.md / README.zh.md / zh fields)
-        - English summary (concept.en.md / README.en.md)
-        - Both
-    validations:
-      required: true
+      value: 本题库只维护中文内容。
   - type: textarea
     id: expected
     attributes:
-      label: What should it say or do?
+      label: 应该如何表述或工作？
     validations:
       required: true
   - type: textarea

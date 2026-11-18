@@ -62,14 +62,12 @@ x      退出并销毁容器
 clablings.yaml                 # 题库清单
 chapters/<chapter-id>/
   chapter.yaml                 # 章节元数据、目标、拓扑
-  concept.zh.md                # 中文主稿
-  concept.en.md                # 英文摘要
-  reading.en.yaml              # RFC / 文档阅读切片
+  concept.md                   # 中文概念正文
+  reading.yaml                 # RFC / 文档阅读切片
   topology.clab.yml            # 可选：共享实验拓扑
   exercises/<exercise-id>/
     exercise.yaml              # 题目、提示、断言 / quiz
-    README.zh.md               # 中文实验说明
-    README.en.md               # 英文摘要
+    README.md                  # 中文实验说明
 ```
 
 题型：
@@ -78,7 +76,7 @@ chapters/<chapter-id>/
 - `config-fix`：在运行中的拓扑里修配置，用断言判定。
 - `code-implement`：写代码、构建、下发到节点运行。
 
-中文是主稿，英文是摘要，不要求逐句对应；详细写作规范在本地维护。
+题库只维护中文内容，详细写作规范在本地维护。
 
 ## 章节
 
@@ -107,7 +105,7 @@ BGP 路线已完成：会话建立/状态机 → 报文格式 → 路径选择 �
 
 ## 参与贡献
 
-- 内容问题、翻译问题、拓扑问题：提 issue，选“Content issue”模板。
+- 内容问题、拓扑问题：提 issue，选“Content issue”模板。
 - 想改题或加章节：先看内容规范，提 PR 时说明改了哪一章、哪些断言。
 - 安全问题请报告到 [clablings 的 SECURITY](https://github.com/tianyuxue/clablings/blob/main/SECURITY.md)，不要开公开 issue。
 

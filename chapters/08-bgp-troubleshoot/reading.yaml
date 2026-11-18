@@ -1,0 +1,18 @@
+- title: RFC 4271 — BGP Finite State Machine (FSM)
+  section: "BGP Finite State Machine (FSM)"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-8
+  intro: 排错时看到的 Active、OpenSent，分别落在状态机的哪一步。
+  question: 邻居卡在 Active，通常能推出什么（按运维经验）？
+- title: RFC 4271 — OPEN Message Error Handling
+  section: "OPEN Message Error Handling"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-6.2
+  intro: AS 号对不上时，为什么对端会发 NOTIFICATION Bad Peer AS。
+  question: AS 号不被接受时，对端用哪个子码拒绝？
+- title: RFC 4271 — NEXT_HOP
+  section: "NEXT_HOP"
+  kind: optional
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.3
+  intro: NEXT_HOP 怎么设置，iBGP 为什么原样保留，以及 next-hop-self 补上了什么。
+  question: 收到 NEXT_HOP 后，接收方必须能拿它做什么？

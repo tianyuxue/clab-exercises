@@ -1,20 +1,13 @@
 id: 07-bgp-attributes
-title:
-  en: BGP attributes and best-path selection
-  zh: BGP 属性与选路
+title: BGP 属性与选路
 difficulty: 3
 tags: [l3, bgp, attributes, routing]
 estimated_minutes: 55
 prerequisites: [06-bgp-messages]
 objectives:
-  en:
-    - List the best-path decision order and the attribute classes
-    - Steer r1's best path with LOCAL_PREF and with AS_PATH prepending
-    - Explain why MED is not compared across different ASes
-  zh:
-    - 理清 BGP 的比较顺序，以及属性为什么要分类
-    - 用 LOCAL_PREF 和 AS_PATH prepending 把 r1 的最优路径改到另一条
-    - 解释 MED 为什么不会跨 AS 比较
+  - 理清 BGP 的比较顺序，以及属性为什么要分类
+  - 用 LOCAL_PREF 和 AS_PATH prepending 把 r1 的最优路径改到另一条
+  - 解释 MED 为什么不会跨 AS 比较
 topology: topology.clab.yml
 deploy:
   timeout: 240s

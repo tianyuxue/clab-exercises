@@ -1,0 +1,18 @@
+- title: RFC 4271 — BGP Finite State Machine (FSM)
+  section: "BGP Finite State Machine (FSM)"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-8
+  intro: 会话有哪些状态、什么事件把会话从一个状态推到下一个，是本章的主线。
+  question: 哪个事件让会话从 OpenSent 走到 OpenConfirm？
+- title: RFC 4271 — OPEN Message Format
+  section: "OPEN Message Format"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2
+  intro: 本章在链路上抓到的 OPEN，字段就按这个顺序排。
+  question: Hold Time 字段提议了什么？两端怎么把它谈定？
+- title: RFC 4271 — BGP Timers
+  section: "BGP Timers"
+  kind: optional
+  url: https://www.rfc-editor.org/rfc/rfc4271.html#section-10
+  intro: Hold Time 与 KEEPALIVE 的关系，以及为什么一个 Hold Time 内就能发现对端失联。
+  question: RFC 建议 KEEPALIVE 与 Hold Time 保持什么比例？

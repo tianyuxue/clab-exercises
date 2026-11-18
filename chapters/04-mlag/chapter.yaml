@@ -1,17 +1,10 @@
 id: 04-mlag
-title:
-  en: MLAG and EVPN multi-homing
-  zh: MLAG 与 EVPN 多归
+title: MLAG 与 EVPN 多归
 difficulty: 4
 tags: [l2, mlag, evpn, multi-homing, high-availability]
 estimated_minutes: 30
 prerequisites: [03-lacp]
 objectives:
-  en:
-    - Explain why dual-homing a host to two independent switches breaks LACP
-    - Describe how MLAG/vPC presents two switches as a single LACP partner
-    - Contrast stacking, MLAG/vPC and EVPN multi-homing
-  zh:
-    - 说清楚主机双归到两台独立交换机时，LACP 为什么凑不出一个捆绑
-    - 讲明白 MLAG/vPC 怎么让两台交换机在主机眼里变成同一个 LACP 伙伴
-    - 对比堆叠、MLAG/vPC 和 EVPN 多归，各自换来什么、又放弃什么
+  - 说清楚主机双归到两台独立交换机时，LACP 为什么凑不出一个捆绑
+  - 讲明白 MLAG/vPC 怎么让两台交换机在主机眼里变成同一个 LACP 伙伴
+  - 对比堆叠、MLAG/vPC 和 EVPN 多归，各自换来什么、又放弃什么

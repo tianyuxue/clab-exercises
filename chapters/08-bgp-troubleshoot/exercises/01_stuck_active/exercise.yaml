@@ -1,16 +1,12 @@
 id: 01_stuck_active
-title:
-  en: The neighbor that never comes up
-  zh: 邻居为什么一直停在 Active
-brief: {en: "edge has an eBGP neighbor stuck in Active. Make the session reach Established.", zh: "edge 的 eBGP 邻居一直停在 Active，会话到不了 Established。先看清是地址问题，再把邻居修好。"}
+title: 邻居为什么一直停在 Active
+brief: "edge 的 eBGP 邻居一直停在 Active，会话到不了 Established。先看清是地址问题，再把邻居修好。"
 type: config-fix
 difficulty: 3
 timeout: 60s
 hints:
-  - en: "`show bgp summary` shows the neighbor in the Active/Connect column."
-    zh: "`show bgp summary` 里，这个邻居待在 Active/Connect 一列，前缀数一直是 0。"
-  - en: Check the configured neighbor address against the link subnet.
-    zh: 拿配置里的邻居地址和链路网段 `10.1.12.0/30` 对一下。
+  - "`show bgp summary` 里，这个邻居待在 Active/Connect 一列，前缀数一直是 0。"
+  - 拿配置里的邻居地址和链路网段 `10.1.12.0/30` 对一下。
 files:
   - source: edge/edge.sh
     node: edge
@@ -29,9 +25,7 @@ reload:
   - node: ext
     cmd: "sh /root/ext.sh"
 assertions:
-  - name:
-      en: edge sees the eBGP peer as Established
-      zh: edge 的 eBGP 邻居进入 Established
+  - name: edge 的 eBGP 邻居进入 Established
     type: exec
     layer: control-plane
     node: edge
@@ -40,12 +34,8 @@ assertions:
     match:
       json: "$.ipv4Unicast.peers.*.state"
       equals: "Established"
-    hint:
-      en: Correct the neighbor address to 10.1.12.2, then clear the session.
-      zh: 把邻居地址改成 10.1.12.2，再重置会话。
-  - name:
-      en: edge has two peers configured
-      zh: edge 上保留两个邻居
+    hint: 把邻居地址改成 10.1.12.2，再重置会话。
+  - name: edge 上保留两个邻居
     type: exec
     layer: control-plane
     node: edge
@@ -54,6 +44,4 @@ assertions:
     match:
       json: "$.ipv4Unicast.peerCount"
       equals: "2"
-    hint:
-      en: Remove the wrong neighbor and add 10.1.12.2; do not just delete it.
-      zh: 删掉错误邻居后，别忘了补上 10.1.12.2；只删不补过不了。
+    hint: 删掉错误邻居后，别忘了补上 10.1.12.2；只删不补过不了。
