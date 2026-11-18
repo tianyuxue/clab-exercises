@@ -6,6 +6,7 @@ topology:
       image: nicolaka/netshoot:v0.13
       group: switch
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
         - ip link add br0 type bridge vlan_filtering 1
         - ip link set br0 up
         - ip link set eth1 master br0
@@ -14,11 +15,16 @@ topology:
         - ip link set eth1 up
         - ip link set eth2 up
         - ip link set eth3 up
+        - sh -c 'for p in eth1 eth2 eth3; do for v in 1 10 20 30; do bridge vlan del dev $p vid $v 2>/dev/null || true; done; done'
+        - bridge vlan add dev eth1 vid 10 pvid untagged
+        - bridge vlan add dev eth2 vid 10 pvid untagged
+        - bridge vlan add dev eth3 vid 10
     sw2:
       kind: linux
       image: nicolaka/netshoot:v0.13
       group: switch
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
         - ip link add br0 type bridge vlan_filtering 1
         - ip link set br0 up
         - ip link set eth1 master br0
@@ -27,11 +33,14 @@ topology:
         - ip link set eth1 up
         - ip link set eth2 up
         - ip link set eth3 up
+        - ip link set eth4 up
     h1:
       kind: linux
       image: nicolaka/netshoot:v0.13
       group: host
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - ip link set dev eth1 address 02:00:00:00:10:01
         - ip addr add 10.0.10.1/24 dev eth1
         - ip link set eth1 up
     h2:
@@ -39,6 +48,8 @@ topology:
       image: nicolaka/netshoot:v0.13
       group: host
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - ip link set dev eth1 address 02:00:00:00:10:02
         - ip addr add 10.0.10.2/24 dev eth1
         - ip link set eth1 up
     h3:
@@ -46,6 +57,8 @@ topology:
       image: nicolaka/netshoot:v0.13
       group: host
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - ip link set dev eth1 address 02:00:00:00:10:03
         - ip addr add 10.0.10.3/24 dev eth1
         - ip link set eth1 up
     h4:
@@ -53,7 +66,18 @@ topology:
       image: nicolaka/netshoot:v0.13
       group: host
       exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - ip link set dev eth1 address 02:00:00:00:20:01
         - ip addr add 10.0.20.1/24 dev eth1
+        - ip link set eth1 up
+    h5:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - ip link set dev eth1 address 02:00:00:00:10:05
+        - ip addr add 10.0.10.5/24 dev eth1
         - ip link set eth1 up
   links:
     - endpoints: ["h1:eth1", "sw1:eth1"]
@@ -61,3 +85,4 @@ topology:
     - endpoints: ["sw1:eth3", "sw2:eth1"]
     - endpoints: ["sw2:eth2", "h3:eth1"]
     - endpoints: ["sw2:eth3", "h4:eth1"]
+    - endpoints: ["sw2:eth4", "h5:eth1"]

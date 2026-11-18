@@ -84,7 +84,7 @@ chapters/<chapter-id>/
 
 | 章节 | 题型 | 触发方式 | 这一章讲什么 |
 |---|---|---|---|
-| 01-vlan-trunk | quiz + 运行态 config-fix（含抓包） | Enter | 从“为什么要 VLAN”讲到 access/trunk/native VLAN 的收发包行为，观察无标签/带标签帧（Linux bridge） |
+| 01-vlan-trunk | quiz + 运行态 config-fix（含抓包）+ code-implement（C） | Enter / 哨兵 + Enter | 从“为什么要 VLAN”讲到 access/trunk/native VLAN 的收发包行为，观察无标签/带标签帧（Linux bridge）；最后用 C 写一个最小 VLAN-aware 交换机，实现 MAC 学习、泛洪和转发 |
 | 02-stp | quiz + 文件驱动 config-fix | 哨兵 + Enter | 理解 STP 根桥选举和环路防护，调整优先级让核心交换机成为根 |
 | 03-lacp | quiz + 文件驱动 config-fix | 哨兵 + Enter | 理解链路聚合和 LACP 协商，修复 active/passive 让 LAG 起来（SR Linux） |
 | 04-mlag | quiz（概念章，无实验） | 答题推进 | 理解 MLAG/vPC、脑裂和 EVPN 多归，顺便对比堆叠 |

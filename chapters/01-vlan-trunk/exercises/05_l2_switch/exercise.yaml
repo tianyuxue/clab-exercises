@@ -1,0 +1,154 @@
+id: 05_l2_switch
+title:
+  en: Write a VLAN-aware L2 switch
+  zh: 写一个 VLAN-aware 二层交换机
+brief:
+  en: "Take over sw2's eth1..eth4 and implement MAC learning, flooding and forwarding in src/br_fdb.c and src/br_forward.c. Make h1 reach h3; keep VLAN 20 isolated."
+  zh: "接管 sw2 的 eth1..eth4，在 src/br_fdb.c 和 src/br_forward.c 里实现 MAC 学习、泛洪和转发。让 h1 通 h3，同时把 VLAN 20 隔离开。"
+type: code-implement
+difficulty: 4
+timeout: 120s
+hints:
+  - en: "FDB entries are keyed by (MAC, VID). The same MAC in VLAN 10 and VLAN 20 must be two entries."
+    zh: "FDB 表项按 (MAC, VID) 做键。同一个 MAC 在 VLAN 10 和 VLAN 20 里必须是两条表项。"
+  - en: "A broadcast or an unknown unicast is flooded to every other port in the same VLAN; a known unicast goes only to the learned port."
+    zh: "广播和未知单播要泛洪到同 VLAN 的其他端口；已知单播只发给学习到的那个端口。"
+  - en: "br_forward() only transmits. br_flood() must skip the ingress port and every port that is not a member of the frame's VLAN."
+    zh: "br_forward() 只负责发送。br_flood() 必须跳过入端口，以及不属于该帧 VLAN 的端口。"
+build:
+  image: gcc:13
+  command: make
+  output: l2-switch
+run:
+  node: sw2
+  dest: /root/l2-switch
+  stop: |
+    sh -c 'if [ -f /tmp/l2-switch.pid ]; then kill $(cat /tmp/l2-switch.pid) 2>/dev/null; rm -f /tmp/l2-switch.pid; fi; killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; true'
+  start: |
+    sh -c 'killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; ip link del br0 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; sysctl -qw net.ipv6.conf.all.disable_ipv6=1 2>/dev/null || true; rm -f /tmp/eth3.pcap /tmp/eth4.pcap; setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth4 -w /tmp/eth4.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; nohup /root/l2-switch >/tmp/l2-switch.log 2>&1 & echo $! > /tmp/l2-switch.pid'
+assertions:
+  - name:
+      en: br_fdb.c is implemented
+      zh: br_fdb.c 已实现
+    type: file
+    layer: control-plane
+    source: src/br_fdb.c
+    not_contains: "I AM NOT DONE"
+    hint:
+      en: Delete the "// I AM NOT DONE" line when the FDB is ready.
+      zh: FDB 写好后删掉 "// I AM NOT DONE" 这一行。
+  - name:
+      en: br_forward.c is implemented
+      zh: br_forward.c 已实现
+    type: file
+    layer: control-plane
+    source: src/br_forward.c
+    not_contains: "I AM NOT DONE"
+    hint:
+      en: Delete the "// I AM NOT DONE" line when forwarding is ready.
+      zh: 转发逻辑写好后删掉 "// I AM NOT DONE" 这一行。
+  - name:
+      en: sw1 reference bridge is ready
+      zh: sw1 参照桥已就绪
+    type: exec
+    layer: control-plane
+    node: sw1
+    cmd: |
+      sh -c 'set -e; ip link del br0 2>/dev/null || true; ip link add br0 type bridge vlan_filtering 1; ip link set br0 up; for p in eth1 eth2 eth3; do ip link set $p master br0; ip link set $p up; for v in 1 10 20 30; do bridge vlan del dev $p vid $v 2>/dev/null || true; done; done; bridge vlan add dev eth1 vid 10 pvid untagged; bridge vlan add dev eth2 vid 10 pvid untagged; bridge vlan add dev eth3 vid 10'
+    match:
+      exit_code: 0
+    hint:
+      en: This sets up the Linux bridge on sw1. It should pass if the topology is healthy.
+      zh: 这条负责把 sw1 的 Linux bridge 恢复到健康 VLAN10 基线。
+  - name:
+      en: h1 can ping h3
+      zh: h1 能 ping 通 h3
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip neigh flush all; ping -c 3 -W 2 10.0.10.3'
+    wait: 20s
+    match:
+      exit_code: 0
+    hint:
+      en: The switch must flood the ARP broadcast, learn h3, and forward the replies.
+      zh: 交换机得先泛洪 ARP 广播、学习 h3，再把回程帧转发回来。
+  - name:
+      en: h4 sends a broadcast on the VLAN20 port
+      zh: h4 在 VLAN20 端口发出广播
+    type: exec
+    layer: data-plane
+    node: h4
+    cmd: |
+      sh -c 'ip neigh flush all && { ping -c 1 -W 1 10.0.20.99 >/dev/null 2>&1 || true; }'
+    match:
+      exit_code: 0
+    hint:
+      en: This generates one ARP broadcast on eth3 and teaches the switch h4's MAC in VLAN20.
+      zh: 这条让 h4 在 eth3 上发一个 ARP 广播，并把 h4 的 MAC 学进 VLAN20。
+  - name:
+      en: h1 sends unknown-unicast probes
+      zh: h1 发未知单播探针
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip neigh flush all && ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1 && ip neigh replace 10.0.10.98 lladdr 02:00:00:00:20:01 nud permanent dev eth1 && { ping -c 1 -W 1 10.0.10.99 >/dev/null 2>&1 || true; } && { ping -c 1 -W 1 10.0.10.98 >/dev/null 2>&1 || true; }'
+    match:
+      exit_code: 0
+    hint:
+      en: This sends one frame to a MAC that never learned, and one to h4's MAC (only known in VLAN20). Both are traffic probes, not pass/fail checks.
+      zh: 这里向一个不存在的 MAC 发一帧，又向 h4 的 MAC（只在 VLAN20 学到）发一帧；它们只负责造流量。
+  - name:
+      en: eth4 sees h1's broadcast
+      zh: eth4 能看到 h1 的广播
+    type: exec
+    layer: data-plane
+    node: sw2
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:01 and arp" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint:
+      en: The ARP broadcast must be flooded to every VLAN10 port, including eth4. This also proves the capture is alive.
+      zh: ARP 广播必须泛洪到所有 VLAN10 端口（包括 eth4），这条同时证明抓包是活的。
+  - name:
+      en: eth4 sees the unknown unicast probe
+      zh: eth4 能看到未知单播探针
+    type: exec
+    layer: data-plane
+    node: sw2
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:01 and icmp and dst 10.0.10.99" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint:
+      en: An FDB miss must flood, not drop. The destination MAC never sends, so it can never be learned.
+      zh: FDB 未命中时必须泛洪，不能丢弃。这个目的 MAC 从不发包，所以永远不会被学习到。
+  - name:
+      en: known unicast is not flooded to eth4
+      zh: 已知单播不会泛洪到 eth4
+    type: exec
+    layer: data-plane
+    node: sw2
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:01 and icmp and dst 10.0.10.3" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:03 and icmp and dst 10.0.10.1" 2>/dev/null | wc -l); [ "$a" -eq 0 ] && [ "$b" -eq 0 ]'
+    match:
+      exit_code: 0
+    hint:
+      en: After learning, h1->h3 frames go only to eth2, and h3->h1 replies go only to the trunk. Also check that h1 was learned on the trunk ingress.
+      zh: 学习完成后，h1->h3 只走 eth2，h3->h1 只走 trunk；这同时检查 trunk 入向是否学习了 h1。
+  - name:
+      en: VLAN10 never leaks into the VLAN20 port
+      zh: VLAN10 不会泄漏到 VLAN20 端口
+    type: exec
+    layer: data-plane
+    node: sw2
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:20:01 and arp" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:10:01" 2>/dev/null | wc -l); [ "$a" -gt 0 ] && [ "$b" -eq 0 ]'
+    match:
+      exit_code: 0
+    hint:
+      en: eth3 is the VLAN20 access port. It must see h4's own frame but never any h1 frame.
+      zh: eth3 是 VLAN20 的 access 口。它应该能看到 h4 自己的帧，但绝不能出现 h1 的帧。
