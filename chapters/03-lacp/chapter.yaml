@@ -1,20 +1,13 @@
 id: 03-lacp
-title:
-  en: Link aggregation (LACP)
-  zh: 链路聚合（LACP）
+title: 链路聚合（LACP）
 difficulty: 3
 tags: [l2, lacp, lag, redundancy]
 estimated_minutes: 45
 prerequisites: [02-stp]
 objectives:
-  en:
-    - Explain what link aggregation buys over STP-blocked redundant links
-    - Describe LACP active/passive negotiation and admin-key matching
-    - Bring a LAG up by fixing LACP configuration
-  zh:
-    - 说清楚链路聚合比“STP 挡掉一条”的冗余链路强在哪
-    - 讲明白 LACP 的 active/passive 协商，以及 admin-key 为什么必须一致
-    - 修好 LACP 配置，把 LAG 拉起来
+  - 说清楚链路聚合比“STP 挡掉一条”的冗余链路强在哪
+  - 讲明白 LACP 的 active/passive 协商，以及 admin-key 为什么必须一致
+  - 修好 LACP 配置，把 LAG 拉起来
 topology: topology.clab.yml
 deploy:
   timeout: 300s

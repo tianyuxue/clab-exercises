@@ -1,16 +1,12 @@
 id: 04_tagged_host
-title:
-  en: A host that tags its own frames
-  zh: 由主机自己打标签
-brief: {en: "h4 tags its own frames and plugs into a trunk port, but cannot reach h1. Fix the tag so it matches the trunk.", zh: "h4 用 VLAN 子接口自己打标签，接在 sw2 的 trunk 口上，却到不了 h1。把它的标签改成 trunk 放行的 VLAN。"}
+title: 由主机自己打标签
+brief: "h4 用 VLAN 子接口自己打标签，接在 sw2 的 trunk 口上，却到不了 h1。把它的标签改成 trunk 放行的 VLAN。"
 type: config-fix
 difficulty: 4
 timeout: 40s
 hints:
-  - en: A trunk can face a host that tags its own frames (a VLAN subinterface), not only another switch.
-    zh: Trunk 口不一定只接交换机，自己会打标签的主机（VLAN 子接口）也能接。
-  - en: The host's VLAN ID must be a VLAN the trunk carries.
-    zh: 主机用的 VLAN ID 必须在 trunk 的放行列表里。
+  - Trunk 口不一定只接交换机，自己会打标签的主机（VLAN 子接口）也能接。
+  - 主机用的 VLAN ID 必须在 trunk 的放行列表里。
 files:
   - source: h4/h4.sh
     node: h4
@@ -33,9 +29,7 @@ reload:
   - node: sw2
     cmd: "sh /root/sw2.sh"
 assertions:
-  - name:
-      en: h1 can ping h4
-      zh: h1 能 ping 通 h4
+  - name: h1 能 ping 通 h4
     type: exec
     layer: data-plane
     node: h1
@@ -43,12 +37,8 @@ assertions:
     wait: 20s
     match:
       exit_code: 0
-    hint:
-      en: Align h4's VLAN ID with a VLAN the trunk carries (10).
-      zh: 把 h4 的 VLAN ID 改成 trunk 放行的 VLAN（10）。
-  - name:
-      en: h4's frames cross the trunk tagged with VLAN 10
-      zh: h4 的帧带 VLAN 10 标签穿越 trunk
+    hint: 把 h4 的 VLAN ID 改成 trunk 放行的 VLAN（10）。
+  - name: h4 的帧带 VLAN 10 标签穿越 trunk
     type: exec
     layer: data-plane
     node: sw1
@@ -56,6 +46,4 @@ assertions:
     wait: 20s
     match:
       exit_code: 0
-    hint:
-      en: A tagged host emits frames that already carry the VLAN tag.
-      zh: 自己打标签的主机，发出去的帧本身就带 VLAN 标签。
+    hint: 自己打标签的主机，发出去的帧本身就带 VLAN 标签。

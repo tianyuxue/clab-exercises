@@ -1,0 +1,12 @@
+- title: Linux bridge — Introduction
+  section: "Introduction"
+  kind: required
+  url: https://docs.kernel.org/networking/bridge.html#introduction
+  intro: 什么是网桥、它如何把网段并成一个逻辑以太网——扁平网络只有一个广播域的原因。
+  question: 网桥连接的是什么？它在哪一层转发？
+- title: Linux bridge — VLAN
+  section: "VLAN"
+  kind: required
+  url: https://docs.kernel.org/networking/bridge.html#vlan
+  intro: 网桥如何实现 802.1Q filtering；"pvid untagged" 即 access/native 口，单独的 "vid" 即 trunk。
+  question: pvid 与 untagged 分别控制入向与出向帧的什么？

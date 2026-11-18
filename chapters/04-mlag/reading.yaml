@@ -1,0 +1,12 @@
+- title: RFC 7432 — Multihomed Ethernet Segment Auto-discovery
+  section: "8.1 Multihomed Ethernet Segment Auto-discovery"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc7432#section-8.1
+  intro: 讲清 Ethernet Segment Identifier（ESI）是什么，以及两台交换机怎么通告“我们在共同多归同一段接入网络”。
+  question: ESI 到底标识什么？两台交换机又怎么知道彼此接的是同一段接入网络？
+- title: RFC 8365 — Multihoming NVEs (EVPN over NVO)
+  section: "8.1.1 Multihomed ES Auto-Discovery"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc8365#section-8.1.1
+  intro: 接入交换机自己充当 NVE（overlay 边缘）时，EVPN 多归怎么跑，all-active 多归又是什么样。
+  question: all-active 多归里，某个 VLAN 的 BUM 流量交给谁转发？为什么？

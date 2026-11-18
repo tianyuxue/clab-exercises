@@ -1,16 +1,12 @@
 id: 01_establish
-title:
-  en: Bring up the eBGP session
-  zh: 把 eBGP 会话拉到 Established
-brief: {en: "r1 and r2 are in AS 65001 and 65002 but the session never reaches Established. Find and fix it.", zh: "r1 在 AS 65001，r2 在 AS 65002，两边地址都配好了，会话却始终到不了 Established。先找出谁拒绝了谁，再修。"}
+title: 把 eBGP 会话拉到 Established
+brief: "r1 在 AS 65001，r2 在 AS 65002，两边地址都配好了，会话却始终到不了 Established。先找出谁拒绝了谁，再修。"
 type: config-fix
 difficulty: 2
 timeout: 60s
 hints:
-  - en: Compare `show bgp summary` on both routers; look at the expected remote AS.
-    zh: 在两台路由器上各跑一次 `show bgp summary`，重点看邻居后面期望的 AS 号。
-  - en: On r2 the neighbor's remote-as does not match r1's actual AS (65001).
-    zh: r2 给这个邻居配的 remote-as 是 65099，可 r1 实际在 AS 65001。
+  - 在两台路由器上各跑一次 `show bgp summary`，重点看邻居后面期望的 AS 号。
+  - r2 给这个邻居配的 remote-as 是 65099，可 r1 实际在 AS 65001。
 files:
   - source: r1/establish.sh
     node: r1
@@ -24,9 +20,7 @@ reload:
   - node: r2
     cmd: "sh /root/establish.sh"
 assertions:
-  - name:
-      en: r1 sees the peer as Established
-      zh: r1 上邻居状态为 Established
+  - name: r1 上邻居状态为 Established
     type: exec
     layer: control-plane
     node: r1
@@ -35,6 +29,4 @@ assertions:
     match:
       json: "$.ipv4Unicast.peers.*.state"
       equals: "Established"
-    hint:
-      en: Fix r2's remote-as to 65001 so the OPEN is accepted.
-      zh: 把 r2 的 remote-as 改成 65001，r1 的 OPEN 才会被接受。
+    hint: 把 r2 的 remote-as 改成 65001，r1 的 OPEN 才会被接受。

@@ -1,16 +1,12 @@
 id: 01_fix_root
-title:
-  en: Make sw1 the root bridge
-  zh: 让 sw1 成为根桥
-brief: {en: "sw1 must be the STP root. Lower sw1's bridge priority so it beats sw2 in the election.", zh: "三角拓扑里 sw2 抢到了根桥，可核心交换机是 sw1。调整 sw1 的桥优先级，让它赢回选举。"}
+title: 让 sw1 成为根桥
+brief: "三角拓扑里 sw2 抢到了根桥，可核心交换机是 sw1。调整 sw1 的桥优先级，让它赢回选举。"
 type: config-fix
 difficulty: 3
 timeout: 30s
 hints:
-  - en: Root election compares bridge IDs; the lower priority wins.
-    zh: 根选举比的是桥 ID，优先级越小越优。
-  - en: sw2 currently has priority 4096, so sw1 needs something lower (0 is valid).
-    zh: sw2 现在是 4096，sw1 得比它还小；0 也合法。
+  - 根选举比的是桥 ID，优先级越小越优。
+  - sw2 现在是 4096，sw1 得比它还小；0 也合法。
 files:
   - source: sw1/stp.sh
     node: sw1
@@ -19,9 +15,7 @@ reload:
   - node: sw1
     cmd: "sh /root/stp.sh"
 assertions:
-  - name:
-      en: STP is enabled on sw1
-      zh: sw1 上 STP 仍然开启
+  - name: sw1 上 STP 仍然开启
     type: exec
     layer: control-plane
     node: sw1
@@ -29,12 +23,8 @@ assertions:
     wait: 3s
     match:
       exit_code: 0
-    hint:
-      en: Do not disable STP; fix the priority instead.
-      zh: 不要关 STP，问题在优先级。
-  - name:
-      en: sw1 is the root bridge
-      zh: sw1 是根桥
+    hint: 不要关 STP，问题在优先级。
+  - name: sw1 是根桥
     type: exec
     layer: control-plane
     node: sw1
@@ -42,12 +32,8 @@ assertions:
     wait: 15s
     match:
       exit_code: 0
-    hint:
-      en: Lower sw1's priority below sw2's 4096.
-      zh: 把 sw1 的优先级降到 sw2 的 4096 以下。
-  - name:
-      en: sw2 no longer acts as root
-      zh: sw2 不再是根桥
+    hint: 把 sw1 的优先级降到 sw2 的 4096 以下。
+  - name: sw2 不再是根桥
     type: exec
     layer: control-plane
     node: sw2
@@ -55,9 +41,7 @@ assertions:
     wait: 15s
     match:
       exit_code: 0
-  - name:
-      en: h1 can still ping h2
-      zh: h1 仍能 ping 通 h2
+  - name: h1 仍能 ping 通 h2
     type: exec
     layer: data-plane
     node: h1
@@ -65,6 +49,4 @@ assertions:
     wait: 15s
     match:
       exit_code: 0
-    hint:
-      en: STP must stay enabled; remove the loop by blocking a port, not the links.
-      zh: STP 得一直开着；消环靠阻塞端口，不是删链路。
+    hint: STP 得一直开着；消环靠阻塞端口，不是删链路。

@@ -1,16 +1,12 @@
 id: 03_native
-title:
-  en: Native VLAN crosses untagged
-  zh: Native VLAN 以无标签方式穿越
-brief: {en: "VLAN 20 is the trunk's native VLAN. h2 (sw1) and h4 (sw2) are both VLAN 20 but cannot reach each other. Fix the native VLAN and watch untagged frames cross.", zh: "VLAN 20 是 trunk 的 native VLAN。h2（sw1）和 h4（sw2）都在 VLAN 20，却互相不通。把 native VLAN 修好，再看看无标签帧怎么过去。"}
+title: Native VLAN 以无标签方式穿越
+brief: "VLAN 20 是 trunk 的 native VLAN。h2（sw1）和 h4（sw2）都在 VLAN 20，却互相不通。把 native VLAN 修好，再看看无标签帧怎么过去。"
 type: config-fix
 difficulty: 3
 timeout: 40s
 hints:
-  - en: The native VLAN's frames are sent untagged on the trunk, so the receiving port's PVID decides their VLAN — both ends must agree.
-    zh: Native VLAN 的帧在 trunk 上不带标签，到了对端只能按端口 PVID 归类，所以两端得配一样。
-  - en: Make the trunk's native VLAN 20 on sw2 too.
-    zh: 把 sw2 的 trunk 也设成 native VLAN 20。
+  - Native VLAN 的帧在 trunk 上不带标签，到了对端只能按端口 PVID 归类，所以两端得配一样。
+  - 把 sw2 的 trunk 也设成 native VLAN 20。
 files:
   - source: h2/h2.sh
     node: h2
@@ -38,9 +34,7 @@ reload:
   - node: sw2
     cmd: "sh /root/sw2.sh"
 assertions:
-  - name:
-      en: h2 can ping h4 across the trunk
-      zh: h2 能跨 trunk ping 通 h4
+  - name: h2 能跨 trunk ping 通 h4
     type: exec
     layer: data-plane
     node: h2
@@ -48,12 +42,8 @@ assertions:
     wait: 20s
     match:
       exit_code: 0
-    hint:
-      en: Set the native VLAN to 20 on both ends of the trunk.
-      zh: trunk 两端的 native VLAN 都得设成 20。
-  - name:
-      en: native VLAN frames cross untagged
-      zh: native VLAN 的帧以无标签方式穿越
+    hint: trunk 两端的 native VLAN 都得设成 20。
+  - name: native VLAN 的帧以无标签方式穿越
     type: exec
     layer: data-plane
     node: sw1
@@ -61,6 +51,4 @@ assertions:
     wait: 20s
     match:
       exit_code: 0
-    hint:
-      en: Native VLAN frames are untagged; only other VLANs show a tag.
-      zh: Native VLAN 的帧不带标签；别的 VLAN 才会显示标签。
+    hint: Native VLAN 的帧不带标签；别的 VLAN 才会显示标签。
