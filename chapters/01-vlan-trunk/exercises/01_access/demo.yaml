@@ -33,7 +33,7 @@ scenes:
       - command: input
         text: "ping -c 2 -W 1 10.0.10.2\n"
       - command: wait
-        text: "0 received"
+        text: "100% packet loss"
         timeout: 8s
   - id: inspect
     title: 查看两个 Access 口
@@ -56,7 +56,7 @@ scenes:
       - command: input
         text: "bridge vlan show\n"
       - command: wait
-        text: "PVID"
+        text: "20 PVID"
         timeout: 5s
   - id: fix
     title: 把 eth2 改回 VLAN 10
@@ -76,15 +76,11 @@ scenes:
       PVID 管进门，untagged 管出门。
     hold: 9s
     steps:
+      - command: clear_screen
       - command: input
-        text: "echo VERIFY_OK\n"
+        text: "bridge vlan show dev eth2\n"
       - command: wait
-        text: "VERIFY_OK"
-        timeout: 5s
-      - command: input
-        text: "bridge vlan show\n"
-      - command: wait
-        text: "eth2"
+        text: "10 PVID"
         timeout: 5s
   - id: ping-ok
     title: 再 ping 一次
@@ -95,9 +91,7 @@ scenes:
     steps:
       - command: session
         node: h1
-      - command: wait
-        text: "#"
-        timeout: 5s
+      - command: clear_screen
       - command: input
         text: "ping -c 3 -W 1 10.0.10.2\n"
       - command: wait
