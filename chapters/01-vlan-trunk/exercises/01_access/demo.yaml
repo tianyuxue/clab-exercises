@@ -5,10 +5,16 @@ scenes:
     caption: |
       同一个网段，h1 和 h2 却 ping 不通。
       中间只隔了一台交换机。
-    hold: 8s
+    hold: 7s
     steps:
       - command: select
         node: sw1
+  - id: menu
+    title: 打开节点会话
+    caption: |
+      先用节点菜单打开会话。
+    hold: 4s
+    steps:
       - command: open
         target: node-actions
   - id: ping-fail
