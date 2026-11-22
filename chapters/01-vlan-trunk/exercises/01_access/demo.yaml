@@ -1,0 +1,49 @@
+version: 1
+scenes:
+  - id: topology
+    title: VLAN 拓扑
+    steps:
+      - command: select
+        node: sw1
+      - command: open
+        target: node-actions
+    hold: 3s
+  - id: access-h1
+    title: h1 的 access 口
+    steps:
+      - command: close
+      - command: select
+        node: sw1
+        interface: eth1
+      - command: open
+        target: interface-actions
+    hold: 3s
+  - id: access-h2
+    title: h2 的 access 口
+    steps:
+      - command: close
+      - command: select
+        node: sw1
+        interface: eth2
+      - command: open
+        target: interface-actions
+    hold: 3s
+  - id: sessions
+    title: 会话面板
+    steps:
+      - command: close
+      - command: tab
+        tab: 2
+    hold: 1s
+  - id: logs
+    title: 节点日志
+    steps:
+      - command: tab
+        tab: 3
+    hold: 1s
+  - id: back
+    title: 回到拓扑
+    steps:
+      - command: tab
+        tab: 1
+    hold: 2s
