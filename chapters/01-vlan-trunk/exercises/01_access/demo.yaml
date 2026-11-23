@@ -1,7 +1,10 @@
 version: 1
 video:
   intro:
-    duration: 4s
+    duration: 7s
+    description: |
+      最简单的二层网络：5 台主机连接 2 台交换机。
+      h1 和 h2 在同一网段，却 ping 不通。
   minimap:
     width: 420
     opacity: 0.88
@@ -9,6 +12,8 @@ video:
     hide_during: [capture]
   subtitle:
     bar_color: auto
+  topology:
+    style: clab
 scenes:
   - id: brief
     title: Access 端口承载无标签帧
@@ -57,6 +62,21 @@ scenes:
       - command: wait
         text: "100% packet loss"
         timeout: 8s
+  - id: select-sw1
+    title: 回到拓扑选中 sw1
+    caption: |
+      回到拓扑，选中 sw1，
+      再打开节点会话。
+    hold: 4s
+    topology:
+      focus: [sw1]
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw1
+      - command: open
+        target: node-actions
   - id: inspect
     title: 查看两个 Access 口
     caption: |
@@ -66,12 +86,6 @@ scenes:
     topology:
       focus: [sw1, h2]
     steps:
-      - command: tab
-        tab: 1
-      - command: select
-        node: sw1
-      - command: open
-        target: node-actions
       - command: choose
         action: ssh
       - command: wait
