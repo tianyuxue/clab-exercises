@@ -1,4 +1,12 @@
 version: 1
+video:
+  intro:
+    duration: 4s
+  minimap:
+    width: 420
+    opacity: 0.88
+    border: true
+    hide_during: [capture]
 scenes:
   - id: brief
     title: Access 端口承载无标签帧
@@ -6,6 +14,8 @@ scenes:
       同一个网段，h1 和 h2 却 ping 不通。
       中间只隔了一台交换机。
     hold: 7s
+    topology:
+      focus: [sw1]
     steps:
       - command: select
         node: sw1
@@ -14,6 +24,8 @@ scenes:
     caption: |
       先用节点菜单打开会话。
     hold: 4s
+    topology:
+      focus: [sw1]
     steps:
       - command: open
         target: node-actions
@@ -23,6 +35,8 @@ scenes:
       地址正常，接口也是 UP。
       第一次 ping 没有回应。
     hold: 6s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: close
       - command: tab
@@ -47,6 +61,8 @@ scenes:
       eth1 在 VLAN 10，eth2 在 VLAN 20。
       PVID 不一致。
     hold: 9s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: tab
         tab: 1
@@ -70,6 +86,8 @@ scenes:
       把 eth2 从 VLAN 20 删掉，
       再加回 VLAN 10。
     hold: 7s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: input
         text: "bridge vlan del dev eth2 vid 20\n"
@@ -81,6 +99,8 @@ scenes:
       两个端口现在都是 VLAN 10。
       PVID 管进门，untagged 管出门。
     hold: 9s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: clear_screen
       - command: input
@@ -94,6 +114,8 @@ scenes:
       三个包全部成功，
       h1 和 h2 在同一个广播域。
     hold: 6s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: session
         node: h1
@@ -109,6 +131,8 @@ scenes:
       让 ping 持续跑，
       抓包才有流量。
     hold: 4s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: session
         node: h1
@@ -120,6 +144,8 @@ scenes:
     caption: |
       回到 sw1，选中 eth2。
     hold: 4s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: tab
         tab: 1
@@ -135,6 +161,8 @@ scenes:
     caption: |
       过滤器选 ICMP。
     hold: 5s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: choose
         action: filter:icmp
@@ -143,6 +171,8 @@ scenes:
     caption: |
       请求和回应都是不带标签的 IPv4 帧。
     hold: 4s
+    topology:
+      focus: [sw1, h2]
     steps:
       - command: capture
         action: pause
@@ -157,6 +187,8 @@ scenes:
     caption: |
       ICMP 的路径也直接标在拓扑上。
     hold: 5s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: trace
         action: start
@@ -164,6 +196,8 @@ scenes:
   - id: trace-stop
     title: 停止追踪
     hold: 1s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: trace
         action: stop
@@ -172,6 +206,8 @@ scenes:
     caption: |
       停掉 ping，演示结束。
     hold: 3s
+    topology:
+      focus: [h1]
     steps:
       - command: session
         node: h1
@@ -184,6 +220,8 @@ scenes:
       同网段不等于同广播域。
       PVID 决定无标签帧进哪个 VLAN。
     hold: 9s
+    topology:
+      focus: [h1, sw1, h2]
     steps:
       - command: tab
         tab: 1
