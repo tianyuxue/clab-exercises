@@ -348,6 +348,8 @@ scenes:
     topology:
       focus: [h1, sw1, h2]
     steps:
+      - command: tab
+        tab: 1
       - command: trace
         action: start
         text: icmp
