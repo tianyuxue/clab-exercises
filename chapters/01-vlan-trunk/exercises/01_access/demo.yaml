@@ -1,9 +1,9 @@
 version: 1
 video:
   intro:
-    duration: 7s
+    duration: 10s
     description: |
-      最简单的二层网络：5 台主机连接 2 台交换机。
+      最简单的二层网络：5 台主机、2 台交换机。
       h1 和 h2 在同一网段，却 ping 不通。
   minimap:
     width: 420
