@@ -7,6 +7,8 @@ video:
     opacity: 0.88
     border: true
     hide_during: [capture]
+  subtitle:
+    bar_color: auto
 scenes:
   - id: brief
     title: Access 端口承载无标签帧
