@@ -103,6 +103,81 @@ scenes:
       - command: wait
         text: "0% packet loss"
         timeout: 10s
+  - id: ping-loop
+    title: 持续 ping
+    caption: |
+      让 ping 持续跑，
+      抓包才有流量。
+    hold: 4s
+    steps:
+      - command: session
+        node: h1
+      - command: clear_screen
+      - command: input
+        text: "ping 10.0.10.2\n"
+  - id: capture-menu
+    title: 在 eth2 上抓包
+    caption: |
+      回到 sw1，选中 eth2。
+    hold: 4s
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw1
+        interface: eth2
+      - command: open
+        target: interface-actions
+      - command: choose
+        action: interface-capture
+  - id: capture-start
+    title: 只看 ICMP
+    caption: |
+      过滤器选 ICMP。
+    hold: 5s
+    steps:
+      - command: choose
+        action: filter:icmp
+  - id: capture-pause
+    title: 暂停查看
+    caption: |
+      请求和回应都是不带标签的 IPv4 帧。
+    hold: 4s
+    steps:
+      - command: capture
+        action: pause
+  - id: capture-close
+    title: 关闭抓包面板
+    hold: 1s
+    steps:
+      - command: capture
+        action: close
+  - id: trace-start
+    title: 全拓扑路径追踪
+    caption: |
+      ICMP 的路径也直接标在拓扑上。
+    hold: 5s
+    steps:
+      - command: trace
+        action: start
+        text: icmp
+  - id: trace-stop
+    title: 停止追踪
+    hold: 1s
+    steps:
+      - command: trace
+        action: stop
+  - id: stop-ping
+    title: 停止 ping
+    caption: |
+      停掉 ping，演示结束。
+    hold: 3s
+    steps:
+      - command: session
+        node: h1
+      - command: input
+        text: "\u0003"
+        reveal: instant
   - id: end
     title: 小结
     caption: |
