@@ -142,9 +142,9 @@ scenes:
   - id: ping-ok
     title: 再 ping 一次
     caption: |
-      三个包全部成功，
-      h1 和 h2 在同一个广播域。
-    hold: 6s
+      三个 ping 包全部成功。
+      VLAN 10 内的二层转发恢复了。
+    hold: 7s
     topology:
       focus: [h1, sw1, h2]
     steps:
