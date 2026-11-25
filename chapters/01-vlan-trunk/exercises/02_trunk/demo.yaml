@@ -57,7 +57,8 @@ scenes:
     caption: |
       但是 h1 ping h3 不通，
       跨 Trunk 的报文没有回应。
-    hold: 7s
+      我们继续发起 ping，
+    hold: 9s
     topology:
       focus: [h1, sw1, sw2, h3]
     steps:
@@ -66,27 +67,6 @@ scenes:
       - command: wait
         text: "100% packet loss"
         timeout: 8s
-  - id: ping-again
-    title: 继续 ping
-    caption: |
-      我们继续发起 ping，
-    hold: 4s
-    topology:
-      focus: [h1, sw1, sw2, h3]
-    steps:
-      - command: tab
-        tab: 1
-      - command: select
-        node: sw1
-        interface: eth3
-      - command: open
-        target: interface-actions
-      - command: choose
-        action: interface-capture
-      - command: choose
-        action: filter:icmp
-      - command: session
-        node: h1
       - command: input
         text: "ping 10.0.10.3\n"
   - id: capture-empty
@@ -100,6 +80,15 @@ scenes:
     steps:
       - command: tab
         tab: 1
+      - command: select
+        node: sw1
+        interface: eth3
+      - command: open
+        target: interface-actions
+      - command: choose
+        action: interface-capture
+      - command: choose
+        action: filter:icmp
       - command: capture
         action: pause
   - id: sw1-vlan
