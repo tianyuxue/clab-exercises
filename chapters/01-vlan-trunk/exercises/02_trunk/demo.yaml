@@ -57,26 +57,32 @@ scenes:
     caption: |
       但是 h1 ping h3 不通，
       跨 Trunk 的报文没有回应。
-      我们继续发起 ping，
-    hold: 9s
+    hold: 7s
     topology:
       focus: [h1, sw1, sw2, h3]
     steps:
       - command: input
-        text: "ping -c 3 -W 1 10.0.10.3\n"
+        text: "ping -c 1 -W 1 10.0.10.3\n"
       - command: wait
         text: "100% packet loss"
-        timeout: 8s
+        timeout: 5s
+  - id: ping-again
+    title: 继续 ping
+    caption: |
+      我们继续发起 ping，
+    hold: 4s
+    topology:
+      focus: [h1, sw1, sw2, h3]
+    steps:
       - command: input
         text: "ping 10.0.10.3\n"
-  - id: capture-empty
-    title: Trunk 口抓包
+  - id: capture-empty-menu
+    title: 打开 Trunk 抓包
     caption: |
       在交换机 sw1 的 Trunk 口抓包，
-      发现一个 ICMP 报文都没有。
-    hold: 8s
+    hold: 5s
     topology:
-      focus: [sw1, sw2, h1]
+      focus: [sw1, sw2]
     steps:
       - command: tab
         tab: 1
@@ -85,10 +91,25 @@ scenes:
         interface: eth3
       - command: open
         target: interface-actions
+  - id: capture-empty-start
+    title: 选择抓包过滤器
+    caption: ""
+    hold: 4s
+    topology:
+      focus: [sw1, sw2]
+    steps:
       - command: choose
         action: interface-capture
       - command: choose
         action: filter:icmp
+  - id: capture-empty
+    title: Trunk 抓包结果
+    caption: |
+      发现一个 ICMP 报文都没有。
+    hold: 6s
+    topology:
+      focus: [sw1, sw2, h1]
+    steps:
       - command: capture
         action: pause
   - id: sw1-vlan
