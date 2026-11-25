@@ -241,16 +241,16 @@ scenes:
       - command: choose
         action: interface-capture
   - id: capture-start
-    title: 只看 ICMP
+    title: 抓下全部报文
     caption: |
-      过滤器选 ICMP，
-      只看 ping 报文。
+      过滤器选 All，
+      先看全部报文。
     hold: 5s
     topology:
       focus: [sw1, sw2]
     steps:
       - command: choose
-        action: filter:icmp
+        action: "filter:"
   - id: capture-pause
     title: 802.1Q 标签
     caption: |
