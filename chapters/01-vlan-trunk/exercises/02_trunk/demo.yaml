@@ -1,7 +1,7 @@
 version: 1
 video:
   intro:
-    duration: 12s
+    duration: 8s
     title: 实验：交换机 Trunk 口的行为
     subtitle: VLAN 10 跨 Trunk 不通
     description: |
