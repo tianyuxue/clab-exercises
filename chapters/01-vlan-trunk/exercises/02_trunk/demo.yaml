@@ -132,7 +132,8 @@ scenes:
       Trunk 口 eth1 已经放行 VLAN 10。
     hold: 7s
     topology:
-      focus: [sw2, h3]
+      focus: [sw2]
+      labels: ["sw2:eth1"]
     steps:
       - command: tab
         tab: 1
