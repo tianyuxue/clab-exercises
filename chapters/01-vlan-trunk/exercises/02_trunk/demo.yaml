@@ -66,14 +66,13 @@ scenes:
       - command: wait
         text: "100% packet loss"
         timeout: 8s
-  - id: capture-empty
-    title: Trunk 口抓包
+  - id: ping-again
+    title: 继续 ping
     caption: |
-      在交换机 sw1 的 Trunk 口抓包，
-      发现一个 ICMP 报文都没有。
-    hold: 8s
+      我们继续发起 ping，
+    hold: 4s
     topology:
-      focus: [sw1, sw2, h1]
+      focus: [h1, sw1, sw2, h3]
     steps:
       - command: tab
         tab: 1
@@ -93,6 +92,15 @@ scenes:
       - command: wait
         text: "100% packet loss"
         timeout: 8s
+  - id: capture-empty
+    title: Trunk 口抓包
+    caption: |
+      在交换机 sw1 的 Trunk 口抓包，
+      发现一个 ICMP 报文都没有。
+    hold: 8s
+    topology:
+      focus: [sw1, sw2, h1]
+    steps:
       - command: tab
         tab: 1
       - command: capture
@@ -154,8 +162,8 @@ scenes:
   - id: fix-sw1
     title: 修复 sw1 的 Trunk
     caption: |
-      我们需要在 sw1 的 Trunk 口上放行 VLAN 10。
-    hold: 7s
+      我们执行命令，显式在 sw1 的 Trunk 口上放行 VLAN 10。
+    hold: 8s
     topology:
       focus: [sw1, sw2]
     steps:
@@ -171,9 +179,10 @@ scenes:
   - id: why-tagged
     title: Access 与 Trunk
     caption: |
+      然后看一下配置后的端口信息：
       eth1 是 Access 口，发送无标签帧；
       eth3 是 Trunk 口，发送带标签帧。
-    hold: 9s
+    hold: 13s
     topology:
       focus: [sw1]
       labels: ["sw1:eth1", "sw1:eth3"]
