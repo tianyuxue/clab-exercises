@@ -36,7 +36,8 @@ scenes:
       接口也是 UP 状态。
     hold: 6s
     topology:
-      focus: [h1, sw1]
+      focus: [h1]
+      labels: ["h1:eth1"]
     steps:
       - command: select
         node: h1
@@ -173,12 +174,13 @@ scenes:
       eth3 是 Trunk 口，发送带标签帧。
     hold: 9s
     topology:
-      focus: [sw1, h1]
+      focus: [sw1]
+      labels: ["sw1:eth1", "sw1:eth3"]
     steps:
       - command: session
         node: sw1
-  - id: fix-sw2
-    title: 修复 sw2 的 Trunk
+  - id: check-sw2
+    title: 查看 sw2 的 Trunk
     caption: |
       在 sw2 也查看一次，
       确认两端配置一致。
@@ -188,8 +190,6 @@ scenes:
     steps:
       - command: session
         node: sw2
-      - command: input
-        text: "bridge vlan add dev eth1 vid 10\n"
       - command: input
         text: "bridge vlan show\n"
       - command: wait
