@@ -2,11 +2,11 @@ version: 1
 video:
   intro:
     duration: 12s
-    title: 实验：Trunk 如何承载多个 VLAN
+    title: 实验：交换机 Trunk 口的行为
+    subtitle: VLAN 10 跨 Trunk 不通
     description: |
-      h1 和 h3 都在 VLAN 10，
-      却跨 trunk ping 不通。
-      先看看标签有没有过去。
+      这是一个最简单的二层网络，
+      五台主机连接了两台交换机。
   minimap:
     width: 600
     opacity: 0.88
