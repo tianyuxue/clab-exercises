@@ -6,10 +6,11 @@ video:
     border: true
     ports: focus
     hide_during: [capture]
+    hide_nodes: [h5]
   subtitle:
     bar_color: auto
   topology:
-    style: clab
+    style: native
 scenes:
   - id: contrast
     title: 对照组
