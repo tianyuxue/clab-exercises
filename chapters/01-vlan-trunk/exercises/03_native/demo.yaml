@@ -17,7 +17,7 @@ scenes:
     caption: |
       下面进入实验环境。
       作为对照，h1 和 h3 都在 VLAN 10，ping 是通的。
-    hold: 10s
+    hold: 6s
     topology:
       focus: [h1, sw1, sw2, h3]
       labels: ["h1:eth1"]
@@ -37,21 +37,28 @@ scenes:
         text: "1 received"
         timeout: 5s
 
-  - id: ping-fail
-    title: VLAN 20 不通
+  - id: switch-h2
+    title: 选中 h2
     caption: |
-      h2 和 h4 都在 VLAN 20，ping 却不通。
-      两条路径走的是同一条 Trunk，区别只是 VLAN 不同。
-      那问题在哪里呢？
-    hold: 15s
+      再切换到 h2。
+    hold: 4s
     topology:
-      focus: [h2, sw1, sw2, h4]
+      focus: [h2, sw1]
       labels: ["h2:eth1"]
     steps:
       - command: tab
         tab: 1
       - command: select
         node: h2
+
+  - id: switch-h2-ssh
+    title: 打开 h2 的会话
+    caption: ""
+    hold: 2s
+    topology:
+      focus: [h2, sw1]
+      labels: ["h2:eth1"]
+    steps:
       - command: open
         target: node-actions
       - command: choose
@@ -59,19 +66,39 @@ scenes:
       - command: wait
         text: "#"
         timeout: 15s
+
+  - id: ping-fail
+    title: VLAN 20 不通
+    caption: |
+      h2 和 h4 都在 VLAN 20，ping 却不通。
+    hold: 4s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+      labels: ["h2:eth1"]
+    steps:
       - command: input
         text: "ping -c 1 -W 1 10.0.20.1\n"
       - command: wait
         text: "100% packet loss"
         timeout: 5s
 
+  - id: ping-fail-context
+    title: 同一条 Trunk
+    caption: |
+      两条路径走的是同一条 Trunk，区别只是 VLAN 不同。
+      那问题在哪里呢？
+    hold: 7s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+      labels: ["h2:eth1"]
+    steps: []
+
   - id: sw1-login
     title: 查看 sw1 的 VLAN
     caption: |
-      登录 sw1。
-      执行 bridge vlan show。
+      登录 sw1。执行 bridge vlan show。
       看 Trunk 口 eth3。
-    hold: 9s
+    hold: 6s
     topology:
       focus: [sw1]
       labels: ["sw1:eth3"]
@@ -93,15 +120,34 @@ scenes:
         text: "PVID Egress"
         timeout: 5s
 
-  - id: sw1-read
-    title: sw1 是 Native VLAN 20
+  - id: sw1-read-10
+    title: sw1 的 VLAN 10
     caption: |
       VLAN 10 只有一个数字。
       说明 VLAN 10 的帧要带标签才能过。
+    hold: 6s
+    topology:
+      focus: [sw1]
+      labels: ["sw1:eth3"]
+    steps: []
+
+  - id: sw1-read-20
+    title: sw1 的 Native VLAN
+    caption: |
       VLAN 20 后面跟着 PVID Egress Untagged。
       说明 VLAN 20 是 Native。
-      收到无标签帧，归到 VLAN 20；发出去时，剥掉标签。
-    hold: 24s
+    hold: 7s
+    topology:
+      focus: [sw1]
+      labels: ["sw1:eth3"]
+    steps: []
+
+  - id: sw1-read-behavior
+    title: Native VLAN 的收发
+    caption: |
+      收到无标签帧，归到 VLAN 20；
+      发出去时，剥掉标签。
+    hold: 6s
     topology:
       focus: [sw1]
       labels: ["sw1:eth3"]
@@ -112,7 +158,7 @@ scenes:
     caption: |
       再登录 sw2。
       还是看 Trunk 口 eth1。
-    hold: 8s
+    hold: 4s
     topology:
       focus: [sw2]
       labels: ["sw2:eth1"]
@@ -134,40 +180,66 @@ scenes:
         text: "eth1"
         timeout: 5s
 
-  - id: sw2-read
+  - id: sw2-read-config
     title: sw2 少了 PVID
     caption: |
       VLAN 10 和 VLAN 20 都配置了。
       但 VLAN 20 后面，没有 PVID，也没有 Untagged。
-      sw2 的 eth1 只是允许 VLAN 20 通过，仍然要求带标签。
-    hold: 19s
+    hold: 8s
     topology:
       focus: [sw2]
       labels: ["sw2:eth1"]
     steps: []
 
-  - id: why-drop
-    title: 无标签帧没有归属
+  - id: sw2-read-tag
+    title: 仍然要求带标签
+    caption: |
+      sw2 的 eth1 只是允许 VLAN 20 通过，
+      仍然要求带标签。
+    hold: 7s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps: []
+
+  - id: why-send
+    title: 帧被剥了标签
     caption: |
       问题就在这里。
       sw1 把 VLAN 20 的帧剥了标签，从 Trunk 发出去。
-      sw2 的 eth1 收到一个没有标签的帧。
-      但这个口没有把 VLAN 20 配成 PVID。
-      无标签帧没有归属，就被丢掉了。
-      h2 自然 ping 不通 h4。
-    hold: 24s
+    hold: 7s
     topology:
       focus: [sw2, sw1]
       labels: ["sw2:eth1", "sw1:eth3"]
     steps: []
 
-  - id: fix
+  - id: why-receive
+    title: 对端口没有 PVID
+    caption: |
+      sw2 的 eth1 收到一个没有标签的帧。
+      但这个口没有把 VLAN 20 配成 PVID。
+    hold: 8s
+    topology:
+      focus: [sw2, sw1]
+      labels: ["sw2:eth1", "sw1:eth3"]
+    steps: []
+
+  - id: why-drop
+    title: 无标签帧没有归属
+    caption: |
+      无标签帧没有归属，就被丢掉了。
+      h2 自然 ping 不通 h4。
+    hold: 6s
+    topology:
+      focus: [sw2, sw1]
+      labels: ["sw2:eth1", "sw1:eth3"]
+    steps: []
+
+  - id: fix-command
     title: 补上 PVID
     caption: |
       把 sw2 的 eth1 补上同样的配置。
-      给 VLAN 20 加上 pvid untagged。
-      也就是：收到无标签帧归到 VLAN 20，发出去时剥掉标签。
-    hold: 16s
+    hold: 3s
     topology:
       focus: [sw2]
       labels: ["sw2:eth1"]
@@ -182,12 +254,32 @@ scenes:
         text: "eth1"
         timeout: 5s
 
-  - id: verify
+  - id: fix-add
+    title: 加上 pvid untagged
+    caption: |
+      给 VLAN 20 加上 pvid untagged。
+    hold: 4s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps: []
+
+  - id: fix-explain
+    title: 收发都按 PVID
+    caption: |
+      也就是：收到无标签帧归到 VLAN 20，
+      发出去时剥掉标签。
+    hold: 7s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps: []
+
+  - id: verify-run
     title: 再 ping 一次
     caption: |
       再 ping 一次。
-      h2 到 h4，通了。
-    hold: 9s
+    hold: 2s
     topology:
       focus: [h2, sw1, sw2, h4]
     steps:
@@ -200,10 +292,19 @@ scenes:
         text: "3 received"
         timeout: 10s
 
+  - id: verify-ok
+    title: 二层恢复
+    caption: |
+      h2 到 h4，通了。
+    hold: 3s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+    steps: []
+
   - id: ping-loop
     title: 持续 ping
     caption: ""
-    hold: 4s
+    hold: 6s
     topology:
       focus: [h2, sw1, sw2, h4]
     steps:
@@ -218,7 +319,7 @@ scenes:
     caption: |
       最后抓包确认。
       在 sw1 的 Trunk 口 eth3 上抓。
-    hold: 8s
+    hold: 6s
     topology:
       focus: [sw1, sw2]
     steps:
@@ -239,22 +340,19 @@ scenes:
     caption: |
       抓到的是 VLAN 20 的 ICMP。
       帧里没有 802.1Q 标签。
-    hold: 11s
+    hold: 6s
     topology:
       focus: [sw1, sw2]
     steps:
       - command: capture
         action: pause
 
-  - id: end
-    title: 两端必须一致
+  - id: end-native
+    title: 这就是 Native VLAN
     caption: |
       这就是 Native VLAN。
       Native VLAN 让一个 VLAN 的帧，不带标签地穿过 Trunk。
-      另一端的交换机再按自己的 PVID，把帧归回原来的 VLAN。
-      所以两端 Native VLAN 配置必须一致。
-      如果不一致，帧就会进错 VLAN，然后被丢掉。
-    hold: 28s
+    hold: 7s
     topology:
       focus: [sw1, sw2]
     steps:
@@ -269,3 +367,22 @@ scenes:
         tab: 1
       - command: select
         node: sw1
+
+  - id: end-pvid
+    title: 对端按 PVID 归回
+    caption: |
+      另一端的交换机再按自己的 PVID，把帧归回原来的 VLAN。
+    hold: 6s
+    topology:
+      focus: [sw1, sw2]
+    steps: []
+
+  - id: end-consistency
+    title: 两端必须一致
+    caption: |
+      所以两端 Native VLAN 配置必须一致。
+      如果不一致，帧就会进错 VLAN，然后被丢掉。
+    hold: 7s
+    topology:
+      focus: [sw1, sw2]
+    steps: []
