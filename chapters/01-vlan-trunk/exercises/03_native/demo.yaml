@@ -1,0 +1,269 @@
+version: 1
+video:
+  minimap:
+    width: 600
+    opacity: 0.88
+    border: true
+    ports: focus
+    hide_during: [capture]
+  subtitle:
+    bar_color: auto
+  topology:
+    style: clab
+scenes:
+  - id: contrast
+    title: 对照组
+    caption: |
+      下面进入实验环境。
+      作为对照，h1 和 h3 都在 VLAN 10，ping 是通的。
+    hold: 10s
+    topology:
+      focus: [h1, sw1, sw2, h3]
+      labels: ["h1:eth1"]
+    steps:
+      - command: select
+        node: h1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ping -c 1 -W 1 10.0.10.3\n"
+      - command: wait
+        text: "1 received"
+        timeout: 5s
+
+  - id: ping-fail
+    title: VLAN 20 不通
+    caption: |
+      h2 和 h4 都在 VLAN 20，ping 却不通。
+      两条路径走的是同一条 Trunk，区别只是 VLAN 不同。
+      那问题在哪里呢？
+    hold: 15s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+      labels: ["h2:eth1"]
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: h2
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ping -c 1 -W 1 10.0.20.1\n"
+      - command: wait
+        text: "100% packet loss"
+        timeout: 5s
+
+  - id: sw1-login
+    title: 查看 sw1 的 VLAN
+    caption: |
+      登录 sw1。
+      执行 bridge vlan show。
+      看 Trunk 口 eth3。
+    hold: 9s
+    topology:
+      focus: [sw1]
+      labels: ["sw1:eth3"]
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "bridge vlan show\n"
+      - command: wait
+        text: "PVID Egress"
+        timeout: 5s
+
+  - id: sw1-read
+    title: sw1 是 Native VLAN 20
+    caption: |
+      VLAN 10 只有一个数字。
+      说明 VLAN 10 的帧要带标签才能过。
+      VLAN 20 后面跟着 PVID Egress Untagged。
+      说明 VLAN 20 是 Native。
+      收到无标签帧，归到 VLAN 20；发出去时，剥掉标签。
+    hold: 24s
+    topology:
+      focus: [sw1]
+      labels: ["sw1:eth3"]
+    steps: []
+
+  - id: sw2-login
+    title: 查看 sw2 的 VLAN
+    caption: |
+      再登录 sw2。
+      还是看 Trunk 口 eth1。
+    hold: 8s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw2
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "bridge vlan show\n"
+      - command: wait
+        text: "eth1"
+        timeout: 5s
+
+  - id: sw2-read
+    title: sw2 少了 PVID
+    caption: |
+      VLAN 10 和 VLAN 20 都配置了。
+      但 VLAN 20 后面，没有 PVID，也没有 Untagged。
+      sw2 的 eth1 只是允许 VLAN 20 通过，仍然要求带标签。
+    hold: 19s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps: []
+
+  - id: why-drop
+    title: 无标签帧没有归属
+    caption: |
+      问题就在这里。
+      sw1 把 VLAN 20 的帧剥了标签，从 Trunk 发出去。
+      sw2 的 eth1 收到一个没有标签的帧。
+      但这个口没有把 VLAN 20 配成 PVID。
+      无标签帧没有归属，就被丢掉了。
+      h2 自然 ping 不通 h4。
+    hold: 24s
+    topology:
+      focus: [sw2, sw1]
+      labels: ["sw2:eth1", "sw1:eth3"]
+    steps: []
+
+  - id: fix
+    title: 补上 PVID
+    caption: |
+      把 sw2 的 eth1 补上同样的配置。
+      给 VLAN 20 加上 pvid untagged。
+      也就是：收到无标签帧归到 VLAN 20，发出去时剥掉标签。
+    hold: 16s
+    topology:
+      focus: [sw2]
+      labels: ["sw2:eth1"]
+    steps:
+      - command: session
+        node: sw2
+      - command: input
+        text: "bridge vlan add dev eth1 vid 20 pvid untagged\n"
+      - command: input
+        text: "bridge vlan show\n"
+      - command: wait
+        text: "eth1"
+        timeout: 5s
+
+  - id: verify
+    title: 再 ping 一次
+    caption: |
+      再 ping 一次。
+      h2 到 h4，通了。
+    hold: 9s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+    steps:
+      - command: session
+        node: h2
+      - command: clear_screen
+      - command: input
+        text: "ping -c 3 -W 2 10.0.20.1\n"
+      - command: wait
+        text: "3 received"
+        timeout: 10s
+
+  - id: capture-menu
+    title: 在 Trunk 口抓包
+    caption: |
+      最后抓包确认。
+      在 sw1 的 Trunk 口 eth3 上抓。
+    hold: 8s
+    topology:
+      focus: [sw1, sw2]
+    steps:
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw1
+        interface: eth3
+      - command: open
+        target: interface-actions
+      - command: choose
+        action: interface-capture
+      - command: choose
+        action: "filter:icmp"
+
+  - id: capture-run
+    title: 只跑 VLAN 20 的 ICMP
+    caption: |
+      只让 h2 ping h4。
+    hold: 7s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+    steps:
+      - command: session
+        node: h2
+      - command: clear_screen
+      - command: input
+        text: "ping -c 3 -W 2 10.0.20.1\n"
+      - command: wait
+        text: "3 received"
+        timeout: 10s
+
+  - id: capture-pause
+    title: 帧里没有 802.1Q
+    caption: |
+      抓到的是 VLAN 20 的 ICMP。
+      帧里没有 802.1Q 标签。
+    hold: 11s
+    topology:
+      focus: [sw1, sw2]
+    steps:
+      - command: capture
+        action: pause
+
+  - id: end
+    title: 两端必须一致
+    caption: |
+      这就是 Native VLAN。
+      Native VLAN 让一个 VLAN 的帧，不带标签地穿过 Trunk。
+      另一端的交换机再按自己的 PVID，把帧归回原来的 VLAN。
+      所以两端 Native VLAN 配置必须一致。
+      如果不一致，帧就会进错 VLAN，然后被丢掉。
+    hold: 28s
+    topology:
+      focus: [sw1, sw2]
+    steps:
+      - command: capture
+        action: close
+      - command: tab
+        tab: 1
+      - command: select
+        node: sw1
