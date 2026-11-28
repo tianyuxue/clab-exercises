@@ -1,6 +1,7 @@
 #!/bin/sh
-# FAULT: sw2's trunk port has the default PVID (1), so untagged VLAN-20 frames
-# from sw1 land in VLAN 1 and never reach h4. Fix the running switch.
+# FAULT: sw2's trunk port has no PVID: the `vid 1` cleanup above also removes
+# the default PVID, so untagged VLAN-20 frames from sw1 cannot be classified
+# and are dropped before they reach h4. Fix the running switch.
 for p in eth1 eth2 eth3; do
   for v in 1 10 20 30; do bridge vlan del dev $p vid $v 2>/dev/null || true; done
 done
