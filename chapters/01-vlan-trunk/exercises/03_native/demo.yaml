@@ -199,6 +199,19 @@ scenes:
         text: "3 received"
         timeout: 10s
 
+  - id: ping-loop
+    title: 持续 ping
+    caption: ""
+    hold: 4s
+    topology:
+      focus: [h2, sw1, sw2, h4]
+    steps:
+      - command: session
+        node: h2
+      - command: clear_screen
+      - command: input
+        text: "ping 10.0.20.1\n"
+
   - id: capture-menu
     title: 在 Trunk 口抓包
     caption: |
@@ -219,23 +232,6 @@ scenes:
         action: interface-capture
       - command: choose
         action: "filter:icmp"
-
-  - id: capture-run
-    title: 只跑 VLAN 20 的 ICMP
-    caption: |
-      只让 h2 ping h4。
-    hold: 7s
-    topology:
-      focus: [h2, sw1, sw2, h4]
-    steps:
-      - command: session
-        node: h2
-      - command: clear_screen
-      - command: input
-        text: "ping -c 3 -W 2 10.0.20.1\n"
-      - command: wait
-        text: "3 received"
-        timeout: 10s
 
   - id: capture-pause
     title: 帧里没有 802.1Q
@@ -263,6 +259,11 @@ scenes:
     steps:
       - command: capture
         action: close
+      - command: session
+        node: h2
+      - command: input
+        text: "\u0003"
+        reveal: instant
       - command: tab
         tab: 1
       - command: select
