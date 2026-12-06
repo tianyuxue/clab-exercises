@@ -131,6 +131,7 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
      * Access ports always send untagged. A trunk sends tagged unless this is
      * the native VLAN (pvid); a pvid of 0 means the trunk has no native VLAN.
      */
+    /* @step port-send */
     if (p->is_trunk && vid != p->pvid) {
         if (len + VLAN_HLEN > sizeof(out)) {
             fprintf(stderr, "l2-switch: frame too large to tag on %s (%zu bytes)\n",
@@ -267,6 +268,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
         return;
 
     id = ++next_frame_id;
+    /* @step receive */
     tagged = len >= ETH_HLEN + VLAN_HLEN &&
              frame[12] == 0x81 && frame[13] == 0x00;
 
@@ -289,6 +291,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
      *   pvid 0 drops it (there is no native VLAN on this trunk).
      * An access port therefore accepts a tagged frame only for its own VLAN.
      */
+    /* @step vlan-classify */
     if (tagged) {
         uint16_t tci = (uint16_t)(((uint16_t)frame[14] << 8) | frame[15]);
 
