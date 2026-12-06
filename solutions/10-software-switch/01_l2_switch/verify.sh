@@ -3,8 +3,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-ex="$root/chapters/01-vlan-trunk/exercises/05_l2_switch"
-id="01-vlan-trunk/05_l2_switch"
+ex="$root/chapters/10-software-switch/exercises/01_l2_switch"
+id="10-software-switch/01_l2_switch"
 
 usage() {
     cat <<'EOF'
@@ -103,7 +103,7 @@ Then, in another terminal:
   docker exec <sw2> tcpdump -i eth3 -e -nn
 
 Restore the skeleton:
-  git -C $root checkout -- chapters/01-vlan-trunk/exercises/05_l2_switch/src
+  git -C $root checkout -- chapters/10-software-switch/exercises/01_l2_switch/src
 EOF
     exit 0
 fi

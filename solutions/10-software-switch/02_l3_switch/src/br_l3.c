@@ -1,0 +1,270 @@
+#include <arpa/inet.h>
+#include <string.h>
+
+#include "br_l3.h"
+#include "trace.h"
+
+/* @step arp-handle */
+static bool arp_reply(struct br_frame *f, const struct arp_hdr *req,
+                      const struct svi *svi)
+{
+    uint8_t out[64];
+    struct arp_hdr *rep = (struct arp_hdr *)(out + 14);
+
+    if (f->len < 14 + sizeof(struct arp_hdr))
+        return false;
+
+    memcpy(out, req->sha, ETH_ALEN);
+    memcpy(out + 6, svi->mac, ETH_ALEN);
+    out[12] = 0x08;
+    out[13] = 0x06;
+
+    rep->htype = htons(1);
+    rep->ptype = htons(ETH_P_IP);
+    rep->hlen = ETH_ALEN;
+    rep->plen = 4;
+    rep->op = htons(2);
+    memcpy(rep->sha, svi->mac, ETH_ALEN);
+    rep->spa = htonl(svi->ip);
+    memcpy(rep->tha, req->sha, ETH_ALEN);
+    rep->tpa = req->spa;
+
+    br_send_port(f->in, f->vid, out, 14 + sizeof(struct arp_hdr));
+
+    trace_event("arp_reply", "arp-handle");
+    trace_field_int("id", (long long)f->id);
+    trace_field_str("port", f->in->name);
+    trace_field_int("vid", (long long)f->vid);
+    trace_field_int("ip", (long long)svi->ip);
+    trace_commit();
+    return true;
+}
+
+static void arp_request(uint16_t vid, uint32_t target)
+{
+    uint8_t out[64];
+    struct arp_hdr *req = (struct arp_hdr *)(out + 14);
+    const struct svi *svi = svi_for_vid(vid);
+    if (svi == NULL)
+        return;
+
+    memset(out, 0xff, ETH_ALEN);
+    memcpy(out + 6, svi->mac, ETH_ALEN);
+    out[12] = 0x08;
+    out[13] = 0x06;
+
+    req->htype = htons(1);
+    req->ptype = htons(ETH_P_IP);
+    req->hlen = ETH_ALEN;
+    req->plen = 4;
+    req->op = htons(1);
+    memcpy(req->sha, svi->mac, ETH_ALEN);
+    req->spa = htonl(svi->ip);
+    memset(req->tha, 0, ETH_ALEN);
+    req->tpa = htonl(target);
+
+    br_send_vlan(vid, out, 14 + sizeof(struct arp_hdr));
+
+    trace_event("arp_request", "arp-handle");
+    trace_field_int("vid", (long long)vid);
+    trace_field_int("target", (long long)target);
+    trace_commit();
+}
+
+/* @step arp-handle */
+bool arp_handle(struct br_frame *f)
+{
+    struct arp_hdr *req;
+    const struct svi *svi;
+    uint16_t op;
+    uint32_t spa;
+    uint32_t tpa;
+
+    if (f->len < 14 + sizeof(struct arp_hdr))
+        return false;
+
+    req = (struct arp_hdr *)(f->data + 14);
+    if (ntohs(req->htype) != 1 || ntohs(req->ptype) != ETH_P_IP)
+        return false;
+
+    op = ntohs(req->op);
+    spa = ntohl(req->spa);
+    tpa = ntohl(req->tpa);
+    svi = svi_for_vid(f->vid);
+
+    neighbor_update(f->vid, spa, req->sha);
+
+    if (op == 1 && svi != NULL && tpa == svi->ip) {
+        trace_event("arp_request", "arp-handle");
+        trace_field_int("id", (long long)f->id);
+        trace_field_int("vid", (long long)f->vid);
+        trace_field_int("target", (long long)tpa);
+        trace_field_bool("is_svi", true);
+        trace_commit();
+        arp_reply(f, req, svi);
+        return false; /* keep flooding the request inside the VLAN */
+    }
+
+    if (op == 2 && svi != NULL && memcmp(f->dst, svi->mac, ETH_ALEN) == 0)
+        return true; /* consumed: the reply was for the SVI */
+
+    return false;
+}
+
+/* @step l3-handle */
+bool l3_handle_frame(struct br_frame *f)
+{
+    uint16_t type;
+    const struct svi *svi;
+
+    if (f->len < 14)
+        return false;
+
+    type = (uint16_t)(((uint16_t)f->data[12] << 8) | f->data[13]);
+
+    if (type == ETH_P_ARP)
+        return arp_handle(f);
+
+    if (type != ETH_P_IP)
+        return false;
+
+    svi = svi_for_vid(f->vid);
+    if (svi == NULL || memcmp(f->dst, svi->mac, ETH_ALEN) != 0)
+        return false;
+
+    trace_event("l3_ingress", "l3-handle");
+    trace_field_int("id", (long long)f->id);
+    trace_field_int("vid", (long long)f->vid);
+    trace_commit();
+    l3_forward(f);
+    return true;
+}
+
+/* @step route-lookup */
+const struct route *route_lookup(uint32_t dst)
+{
+    const struct route *best = NULL;
+    int best_prefix = -1;
+    int i;
+
+    for (i = 0; i < br_nroutes; i++) {
+        const struct route *route = &br_routes[i];
+        int prefix;
+
+        if (!route->used)
+            continue;
+        if ((dst & route->mask) != route->network)
+            continue;
+        prefix = __builtin_popcount(route->mask);
+        if (prefix > best_prefix) {
+            best = route;
+            best_prefix = prefix;
+        }
+    }
+    return best;
+}
+
+/* @step arp-handle */
+bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out)
+{
+    const uint8_t *mac = neighbor_lookup(vid, ip);
+
+    trace_event("arp_resolve", "arp-handle");
+    trace_field_int("vid", (long long)vid);
+    trace_field_int("ip", (long long)ip);
+    trace_field_bool("hit", mac != NULL);
+    trace_commit();
+
+    if (mac != NULL) {
+        memcpy(mac_out, mac, ETH_ALEN);
+        return true;
+    }
+
+    arp_request(vid, ip);
+    return false; /* drop this frame; the host will retry after the reply */
+}
+
+/* @step l3-forward */
+uint16_t ipv4_checksum(const struct ipv4_hdr *hdr)
+{
+    const uint8_t *bytes = (const uint8_t *)hdr;
+    int len = (hdr->ver_ihl & 0x0f) * 4;
+    uint32_t sum = 0;
+    int i;
+
+    for (i = 0; i < len; i += 2)
+        sum += ((uint32_t)bytes[i] << 8) | bytes[i + 1];
+    while (sum >> 16)
+        sum = (sum & 0xffff) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+
+/* @step l3-forward */
+void l3_forward(struct br_frame *f)
+{
+    struct ipv4_hdr *ip;
+    const struct route *route;
+    const struct svi *out_svi;
+    uint8_t dst_mac[ETH_ALEN];
+    uint32_t dst;
+    uint8_t ttl_in;
+
+    if (f->len < 14 + sizeof(struct ipv4_hdr))
+        return;
+
+    ip = (struct ipv4_hdr *)(f->data + 14);
+    if ((ip->ver_ihl >> 4) != 4)
+        return;
+
+    dst = ntohl(ip->dst);
+    route = route_lookup(dst);
+
+    trace_event("route_lookup", "route-lookup");
+    trace_field_int("id", (long long)f->id);
+    trace_field_int("dst", (long long)dst);
+    trace_field_bool("hit", route != NULL);
+    if (route != NULL)
+        trace_field_int("vid", (long long)route->vid);
+    trace_commit();
+
+    if (route == NULL) {
+        trace_event("l3_drop", "l3-forward");
+        trace_field_int("id", (long long)f->id);
+        trace_field_str("reason", "no_route");
+        trace_commit();
+        return;
+    }
+
+    if (ip->ttl <= 1) {
+        trace_event("l3_drop", "l3-forward");
+        trace_field_int("id", (long long)f->id);
+        trace_field_str("reason", "ttl_expired");
+        trace_commit();
+        return;
+    }
+
+    if (!arp_resolve(route->vid, dst, dst_mac))
+        return;
+
+    out_svi = svi_for_vid(route->vid);
+    if (out_svi == NULL)
+        return;
+
+    ttl_in = ip->ttl;
+    ip->ttl = (uint8_t)(ip->ttl - 1);
+    ip->checksum = 0;
+    ip->checksum = htons(ipv4_checksum(ip));
+
+    memcpy(f->data, dst_mac, ETH_ALEN);
+    memcpy(f->data + 6, out_svi->mac, ETH_ALEN);
+
+    trace_event("l3_forward", "l3-forward");
+    trace_field_int("id", (long long)f->id);
+    trace_field_int("in_vid", (long long)f->vid);
+    trace_field_int("out_vid", (long long)route->vid);
+    trace_field_int("ttl_in", (long long)ttl_in);
+    trace_field_int("ttl_out", (long long)ip->ttl);
+    trace_commit();
+
+    br_emit(route->vid, f->data, f->len, dst_mac);
+}

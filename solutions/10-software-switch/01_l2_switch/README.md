@@ -1,6 +1,6 @@
-# 05_l2_switch 参考实现
+# 01_l2_switch 参考实现
 
-这道题让学员在 `sw2` 上实现一个 VLAN-aware 用户态交换机。框架负责 AF_PACKET
+这道题让学员在 `sw` 上实现一个 VLAN-aware 用户态交换机。框架负责 AF_PACKET
 收发包、802.1Q 的解析/剥离/插入和端口 VLAN 配置；学员只写 FDB 和转发决策。
 
 ## 文件
@@ -8,7 +8,7 @@
 - `src/br_fdb.c`：`br_fdb_update()`、`br_fdb_find()`。
 - `src/br_forward.c`：`br_handle_frame_finish()`、`br_flood()`。
 
-两个文件与练习目录 `chapters/01-vlan-trunk/exercises/05_l2_switch/src/` 同名，覆盖即可。
+两个文件与练习目录 `chapters/10-software-switch/exercises/01_l2_switch/src/` 同名，覆盖即可。
 `src/main.c`、`src/br_private.h` 是框架，不需要改。
 
 ## 实现要点
@@ -41,7 +41,7 @@
 - 对其余端口调用 `br_forward`。
 
 `br_forward()` 故意不做 VLAN 成员检查：这个判断是 `br_flood` 的职责，忘了就会让
-VLAN10 的帧从 h4 的 VLAN20 access 口漏出去。
+VLAN10 的帧从 h3 的 VLAN20 access 口漏出去。
 
 ## 和 Linux bridge 对照
 
@@ -85,13 +85,13 @@ local delivery 等；这里只保留最小交换机的学习、泛洪和转发�
 
 ```sh
 # 启动实验（进入 watch 后按 q 可保留容器）
-clablings --sudo run 01-vlan-trunk/05_l2_switch --root /path/to/clab-exercises
+clablings --sudo run 10-software-switch/01_l2_switch --root /path/to/clab-exercises
 
-# 另一个终端：找到 sw2 容器
-docker ps --filter label=clab-node-name=sw2 --format '{{.Names}}'
+# 另一个终端：找到 sw 容器
+docker ps --filter label=clab-node-name=sw --format '{{.Names}}'
 
 # 交换机日志
-docker exec <sw2> cat /tmp/l2-switch.log
+docker exec <sw> cat /tmp/l2-switch.log
 
 # h1 ping h3；先在 h1 上清邻居表，保证有 ARP 广播
 docker exec <h1> ip neigh flush all
@@ -101,15 +101,15 @@ docker exec <h1> ping -c 3 10.0.10.3
 docker exec <h1> ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1
 docker exec <h1> ping -c 1 -W 1 10.0.10.99
 
-# eth4 应该看到 h1 的广播和未知单播，但看不到 h1->h3 的 ICMP
-docker exec <sw2> tcpdump -i eth4 -e -nn
+# eth4 应该看到 h1 的广播和未知单播，但看不到 h1->h2 的 ICMP
+docker exec <sw> tcpdump -i eth4 -e -nn
 
 # eth3 应该看到 h4 自己的帧，但看不到任何 h1 帧
-docker exec <sw2> tcpdump -i eth3 -e -nn
+docker exec <sw> tcpdump -i eth3 -e -nn
 ```
 
 还原骨架：
 
 ```sh
-git checkout -- chapters/01-vlan-trunk/exercises/05_l2_switch/src
+git checkout -- chapters/10-software-switch/exercises/01_l2_switch/src
 ```

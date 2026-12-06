@@ -1,0 +1,24 @@
+- title: Linux bridge — FDB 与转发
+  section: "br_fdb.c / br_forward.c"
+  kind: required
+  url: https://elixir.bootlin.com/linux/v6.12/source/net/bridge/br_fdb.c
+  intro: 第一题的 br_fdb_update、br_fdb_find 对应的内核实现。
+  question: FDB 的键为什么包含 VLAN？
+- title: Linux bridge — 收包与 VLAN 准入
+  section: "br_input.c / br_vlan.c"
+  kind: required
+  url: https://elixir.bootlin.com/linux/v6.12/source/net/bridge/br_input.c
+  intro: 第二题判断“这帧是不是给本机”的参考。
+  question: 带标签帧和无标签帧分别怎么确定 VLAN？
+- title: RFC 826 — ARP
+  section: "Packet Reception"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc826.html
+  intro: ARP Request / Reply 的字段顺序和 opcode。
+  question: 收到 ARP 请求后，什么条件下应该回 Reply？
+- title: RFC 791 — IPv4 Header
+  section: "Header Format"
+  kind: optional
+  url: https://www.rfc-editor.org/rfc/rfc791.html#section-3.1
+  intro: 第二题要改的 TTL 和头部校验和。
+  question: TTL 改变后，为什么只重算头部校验和？

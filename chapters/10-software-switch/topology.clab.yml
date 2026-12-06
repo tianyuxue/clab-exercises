@@ -1,0 +1,44 @@
+name: clablings-switch
+
+topology:
+  nodes:
+    sw:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: switch
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'for i in 1 2 3 4; do ip link set eth$i up; done'
+    h1:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:10:01; ip addr add 10.0.10.1/24 dev eth1; ip link set eth1 up; ip route add 10.0.20.0/24 via 10.0.10.254'
+    h2:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:10:02; ip addr add 10.0.10.2/24 dev eth1; ip link set eth1 up; ip route add 10.0.20.0/24 via 10.0.10.254'
+    h3:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:20:01; ip addr add 10.0.20.1/24 dev eth1; ip link set eth1 up; ip route add 10.0.10.0/24 via 10.0.20.254'
+    h4:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'set -e; ip link set eth1 address 02:00:00:00:aa:04; ip link set eth1 up; ip link add link eth1 name eth1.10 type vlan id 10; ip link add link eth1 name eth1.20 type vlan id 20; ip addr add 10.0.10.4/24 dev eth1.10; ip addr add 10.0.20.4/24 dev eth1.20; ip link set eth1.10 up; ip link set eth1.20 up'
+  links:
+    - endpoints: ["h1:eth1", "sw:eth1"]
+    - endpoints: ["h2:eth1", "sw:eth2"]
+    - endpoints: ["h3:eth1", "sw:eth3"]
+    - endpoints: ["h4:eth1", "sw:eth4"]

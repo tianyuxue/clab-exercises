@@ -1,0 +1,12 @@
+id: 10-software-switch
+title: 软件交换机：从二层到三层
+difficulty: 4
+tags: [l2, l3, vlan, switching, routing, code]
+estimated_minutes: 160
+prerequisites: [01-vlan-trunk]
+objectives:
+  - 用 AF_PACKET 框架实现 MAC 学习、FDB、泛洪和 VLAN 隔离
+  - 在同一份代码上增加 SVI、ARP、直连路由和二层头重写，打通 VLAN 间通信
+topology: topology.clab.yml
+deploy:
+  timeout: 120s

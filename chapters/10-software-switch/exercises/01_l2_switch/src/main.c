@@ -31,10 +31,10 @@
 #endif
 
 struct br_port br_ports[BR_MAX_PORTS] = {
-    { .name = "eth1", .is_trunk = 1, .pvid = 0, .vlans = {10}, .n_vlans = 1 },
+    { .name = "eth1", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
     { .name = "eth2", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
     { .name = "eth3", .is_trunk = 0, .pvid = 20, .vlans = {20}, .n_vlans = 1 },
-    { .name = "eth4", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
+    { .name = "eth4", .is_trunk = 1, .pvid = 0, .vlans = {10, 20}, .n_vlans = 2 },
 };
 
 int br_nports = 4;
@@ -381,8 +381,8 @@ int main(int argc, char **argv)
         pfds[i].revents = 0;
     }
 
-    fprintf(stderr, "l2-switch: eth1 trunk vlan10; eth2 access 10; "
-                    "eth3 access 20; eth4 access 10\n");
+    fprintf(stderr, "l2-switch: eth1 access 10; eth2 access 10; "
+                    "eth3 access 20; eth4 trunk 10,20\n");
 
     for (;;) {
         int n = poll(pfds, (nfds_t)br_nports, -1);

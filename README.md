@@ -82,7 +82,7 @@ chapters/<chapter-id>/
 
 | 章节 | 题型 | 触发方式 | 这一章讲什么 |
 |---|---|---|---|
-| 01-vlan-trunk | quiz + 运行态 config-fix（含抓包）+ code-implement（C） | Enter / 哨兵 + Enter | 从“为什么要 VLAN”讲到 access/trunk/native VLAN 的收发包行为，观察无标签/带标签帧（Linux bridge）；最后用 C 写一个最小 VLAN-aware 交换机，实现 MAC 学习、泛洪和转发 |
+| 01-vlan-trunk | quiz + 运行态 config-fix（含抓包） | Enter | 从“为什么要 VLAN”讲到 access/trunk/native VLAN 的收发包行为，观察无标签/带标签帧（Linux bridge） |
 | 02-stp | quiz + 文件驱动 config-fix | 哨兵 + Enter | 理解 STP 根桥选举和环路防护，调整优先级让核心交换机成为根 |
 | 03-lacp | quiz + 文件驱动 config-fix | 哨兵 + Enter | 理解链路聚合和 LACP 协商，修复 active/passive 让 LAG 起来（SR Linux） |
 | 04-mlag | quiz（概念章，无实验） | 答题推进 | 理解 MLAG/vPC、脑裂和 EVPN 多归，顺便对比堆叠 |
@@ -91,6 +91,7 @@ chapters/<chapter-id>/
 | 07-bgp-attributes | quiz + 运行态 config-fix | Enter | 理解 BGP 选路和属性，用 LOCAL_PREF/AS_PATH 改变选路（FRR） |
 | 08-bgp-troubleshoot | quiz + 运行态 config-fix（含抓包） | Enter | BGP 排错：卡 Active、bad peer AS、iBGP next-hop-self（FRR） |
 | 09-bgp-code | code-implement（C） | 哨兵 + Enter | 用 C 写一个最小 BGP speaker：OPEN/KEEPALIVE 建会话、UPDATE 通告前缀（FRR 对等） |
+| 10-software-switch | code-implement（C） | 哨兵 + Enter | 用 C 写一个软件交换机：先做 MAC 学习/FDB/VLAN，再加 SVI、ARP 和直连路由，打通 Inter-VLAN |
 
 ## 路线
 

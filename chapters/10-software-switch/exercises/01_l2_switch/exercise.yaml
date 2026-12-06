@@ -1,0 +1,127 @@
+id: 01_l2_switch
+title: 写一个 VLAN-aware 二层交换机
+brief: "接管 sw 的 eth1..eth4，在 src/br_fdb.c 和 src/br_forward.c 里实现 MAC 学习、泛洪和转发。让同 VLAN 互通，同时把 VLAN 20 隔离开。"
+type: code-implement
+difficulty: 4
+timeout: 120s
+hints:
+  - "FDB 表项按 (MAC, VID) 做键。h4 的两个子接口共用 MAC，在 VLAN 10 和 VLAN 20 里必须是两条表项。"
+  - "广播和未知单播要泛洪到同 VLAN 的其他端口；已知单播只发给学习到的那个端口。"
+  - "br_forward() 只负责发送。br_flood() 必须跳过入端口，以及不属于该帧 VLAN 的端口。"
+build:
+  image: gcc:13
+  command: make
+  output: l2-switch
+run:
+  node: sw
+  dest: /root/l2-switch
+  stop: |
+    sh -c 'killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; true'
+  start: |
+    sh -c 'killall l2-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; ip link del br0 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; rm -f /tmp/eth3.pcap /tmp/eth4.pcap /tmp/trace.jsonl; setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth4 -w /tmp/eth4.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; nohup /root/l2-switch --trace /tmp/trace.jsonl >/tmp/l2-switch.log 2>&1 & echo $! > /tmp/l2-switch.pid'
+assertions:
+  - name: br_fdb.c 已实现
+    type: file
+    layer: control-plane
+    source: src/br_fdb.c
+    not_contains: "I AM NOT DONE"
+    hint: FDB 写好后删掉 "// I AM NOT DONE" 这一行。
+  - name: br_forward.c 已实现
+    type: file
+    layer: control-plane
+    source: src/br_forward.c
+    not_contains: "I AM NOT DONE"
+    hint: 转发逻辑写好后删掉 "// I AM NOT DONE" 这一行。
+  - name: h1 能 ping 通同 VLAN 的 h2
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip neigh flush all; ping -c 3 -W 2 10.0.10.2'
+    wait: 20s
+    match:
+      exit_code: 0
+    hint: 交换机要先泛洪 ARP 广播、学习 h2，再把回程帧转发回来。
+  - name: h4 的 VLAN10 子接口能通 h1
+    type: exec
+    layer: data-plane
+    node: h4
+    cmd: |
+      sh -c 'ip neigh flush all; ping -I eth1.10 -c 3 -W 2 10.0.10.1'
+    wait: 20s
+    match:
+      exit_code: 0
+    hint: h4 发出的是带 802.1Q 的帧，交换机要在 trunk 入向接受、access 出向剥掉标签。
+  - name: h4 的 VLAN20 子接口能通 h3
+    type: exec
+    layer: data-plane
+    node: h4
+    cmd: |
+      sh -c 'ip neigh flush all; ping -I eth1.20 -c 3 -W 2 10.0.20.1'
+    wait: 20s
+    match:
+      exit_code: 0
+    hint: 同一个 MAC 在 VLAN 20 里也要有独立的 FDB 表项。
+  - name: h3 在 VLAN20 发出 ARP
+    type: exec
+    layer: data-plane
+    node: h3
+    cmd: |
+      sh -c 'ip neigh flush all; ping -c 1 -W 1 10.0.20.4 >/dev/null 2>&1 || true'
+    match:
+      exit_code: 0
+    hint: 这条让 h3 在 eth3 上发 ARP，也给 eth4 留下 VLAN20 的带标签样本。
+  - name: eth4 能看到 VLAN10 和 VLAN20 的带标签 ARP
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth4.pcap -nn "vlan 10 and arp and ether src 02:00:00:00:10:01" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth4.pcap -nn "vlan 20 and arp and ether src 02:00:00:00:20:01" 2>/dev/null | wc -l); [ "$a" -gt 0 ] && [ "$b" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: trunk 出方向要按帧的 VLAN 插入 802.1Q；两个 VLAN 都要出现。
+  - name: h1 发未知单播探针
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip neigh flush all; ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1; ping -c 1 -W 1 10.0.10.99 >/dev/null 2>&1 || true'
+    match:
+      exit_code: 0
+    hint: 目的 MAC 从不发包，所以永远不会被学习到；它只负责造一个未知单播。
+  - name: eth4 能看到未知单播
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth4.pcap -nn "vlan 10 and icmp and dst 10.0.10.99" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: FDB 未命中时必须泛洪，不能丢弃。
+  - name: 已知单播不会泛洪到 eth4
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:01 and icmp and dst 10.0.10.2" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth4.pcap -nn "ether src 02:00:00:00:10:02 and icmp and dst 10.0.10.1" 2>/dev/null | wc -l); [ "$a" -eq 0 ] && [ "$b" -eq 0 ]'
+    match:
+      exit_code: 0
+    hint: 学习完成后，h1 和 h2 的 ICMP 只走 eth1/eth2，不能出现在 trunk 上。
+  - name: VLAN10 不会泄漏到 VLAN20 端口
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip route replace 10.0.20.0/24 dev eth1; ip neigh replace 10.0.20.1 lladdr 02:00:00:00:20:01 nud permanent dev eth1; ping -c 1 -W 1 10.0.20.1 >/dev/null 2>&1 || true'
+    match:
+      exit_code: 0
+    hint: 这条给 h3 的 MAC 造一个 VLAN10 帧；正常交换机只会在 VLAN10 里泛洪，不会送到 eth3。
+  - name: eth3 看不到 h1 的帧，但能看到 h3 的 ARP
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:10:01" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:20:01 and arp" 2>/dev/null | wc -l); [ "$a" -eq 0 ] && [ "$b" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: eth3 是 VLAN20 的 access 口；它应该看到 h3 自己的 ARP，但绝不能出现 h1 的帧。
