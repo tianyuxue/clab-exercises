@@ -255,6 +255,7 @@ void br_forward(struct br_port *to, struct br_frame *f)
     port_send(to, f->data, f->len, f->vid, f->id);
 }
 
+/* @view br_handle_frame_parse */
 void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
 {
     struct br_frame f;
@@ -271,6 +272,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     /* @step receive */
     tagged = len >= ETH_HLEN + VLAN_HLEN &&
              frame[12] == 0x81 && frame[13] == 0x00;
+/* @endview */
 
     fmt_mac(smac, sizeof(smac), frame + 6);
     fmt_mac(dmac, sizeof(dmac), frame);
@@ -284,6 +286,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     trace_field_bool("tagged", tagged);
     trace_commit();
 
+/* @view br_handle_frame_vlan */
     /*
      * Admission rules, matching Linux bridge VLAN filtering:
      * - tagged frame: its VID must be a member of the ingress port;
@@ -327,6 +330,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
             return;
         }
     }
+/* @endview */
 
     trace_event("vlan", "vlan-classify");
     trace_field_int("id", (long long)id);

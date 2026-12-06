@@ -9,6 +9,7 @@
  * Never send the frame back out of its ingress port.
  * See net/bridge/br_input.c:br_handle_frame_finish().
  */
+/* @view br_handle_frame_finish */
 void br_handle_frame_finish(struct br_frame *f)
 {
     struct br_port *to;
@@ -35,6 +36,7 @@ void br_handle_frame_finish(struct br_frame *f)
     /* @step br-forward */
     br_forward(to, f);
 }
+/* @endview */
 
 /*
  * Flood to every port in this frame's VLAN except the ingress port.
