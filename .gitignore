@@ -7,3 +7,6 @@ clablings.*.clab.yml
 # code-implement build artifacts
 chapters/*/exercises/*/bgp-speaker
 chapters/*/exercises/*/l2-switch
+
+# more code-implement build artifacts
+chapters/*/exercises/*/l3-switch
