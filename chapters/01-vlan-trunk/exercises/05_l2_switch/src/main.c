@@ -1,4 +1,5 @@
 #include "br_private.h"
+#include "trace.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -37,6 +38,14 @@ struct br_port br_ports[BR_MAX_PORTS] = {
 };
 
 int br_nports = 4;
+
+static uint32_t next_frame_id;
+
+static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
+{
+    snprintf(buf, n, "%02x:%02x:%02x:%02x:%02x:%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
 
 uint64_t now_ms(void)
 {
@@ -107,12 +116,13 @@ static int open_port(struct br_port *p)
 }
 
 static void port_send(struct br_port *p, const uint8_t *data, size_t len,
-                      uint16_t vid)
+                      uint16_t vid, uint32_t id)
 {
     uint8_t out[FRAME_MAX];
     struct sockaddr_ll sll;
     const uint8_t *frame = data;
     size_t frame_len = len;
+    bool tagged;
 
     if (len < ETH_HLEN)
         return;
@@ -136,6 +146,15 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
         frame = out;
         frame_len = len + VLAN_HLEN;
     }
+
+    tagged = p->is_trunk && vid != p->pvid;
+
+    trace_event("tx", "port-send");
+    trace_field_int("id", (long long)id);
+    trace_field_str("port", p->name);
+    trace_field_int("vid", (long long)vid);
+    trace_field_bool("tagged", tagged);
+    trace_commit();
 
     memset(&sll, 0, sizeof(sll));
     sll.sll_family = AF_PACKET;
@@ -225,16 +244,43 @@ void br_forward(struct br_port *to, struct br_frame *f)
 {
     if (to == NULL || f == NULL)
         return;
-    port_send(to, f->data, f->len, f->vid);
+
+    trace_event("forward", "br-forward");
+    trace_field_int("id", (long long)f->id);
+    trace_field_str("port", to->name);
+    trace_field_int("vid", (long long)f->vid);
+    trace_commit();
+
+    port_send(to, f->data, f->len, f->vid, f->id);
 }
 
 void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
 {
     struct br_frame f;
     uint16_t vid;
+    uint32_t id;
+    char smac[18];
+    char dmac[18];
+    bool tagged;
 
     if (len < ETH_HLEN)
         return;
+
+    id = ++next_frame_id;
+    tagged = len >= ETH_HLEN + VLAN_HLEN &&
+             frame[12] == 0x81 && frame[13] == 0x00;
+
+    fmt_mac(smac, sizeof(smac), frame + 6);
+    fmt_mac(dmac, sizeof(dmac), frame);
+
+    trace_event("rx", "receive");
+    trace_field_int("id", (long long)id);
+    trace_field_str("port", in->name);
+    trace_field_int("len", (long long)len);
+    trace_field_str("src", smac);
+    trace_field_str("dst", dmac);
+    trace_field_bool("tagged", tagged);
+    trace_commit();
 
     /*
      * Admission rules, matching Linux bridge VLAN filtering:
@@ -243,22 +289,49 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
      *   pvid 0 drops it (there is no native VLAN on this trunk).
      * An access port therefore accepts a tagged frame only for its own VLAN.
      */
-    if (len >= ETH_HLEN + VLAN_HLEN &&
-        frame[12] == 0x81 && frame[13] == 0x00) {
+    if (tagged) {
         uint16_t tci = (uint16_t)(((uint16_t)frame[14] << 8) | frame[15]);
 
         vid = tci & VLAN_VID_MASK;
-        if (vid == 0 || !port_in_vlan(in, vid))
+        if (vid == 0 || !port_in_vlan(in, vid)) {
+            trace_event("drop", "vlan-classify");
+            trace_field_int("id", (long long)id);
+            trace_field_str("port", in->name);
+            trace_field_str("reason", "vlan_not_member");
+            trace_commit();
             return;
+        }
 
         /* Strip the 802.1Q header; the switch forwards plain Ethernet. */
         memmove(frame + 12, frame + 16, len - 16);
         len -= VLAN_HLEN;
     } else {
         vid = in->pvid;
-        if (vid == 0 || !port_in_vlan(in, vid))
+        if (vid == 0) {
+            trace_event("drop", "vlan-classify");
+            trace_field_int("id", (long long)id);
+            trace_field_str("port", in->name);
+            trace_field_str("reason", "no_pvid");
+            trace_commit();
             return;
+        }
+        if (!port_in_vlan(in, vid)) {
+            trace_event("drop", "vlan-classify");
+            trace_field_int("id", (long long)id);
+            trace_field_str("port", in->name);
+            trace_field_str("reason", "vlan_not_member");
+            trace_commit();
+            return;
+        }
     }
+
+    trace_event("vlan", "vlan-classify");
+    trace_field_int("id", (long long)id);
+    trace_field_str("port", in->name);
+    trace_field_int("vid", (long long)vid);
+    trace_field_bool("tagged", tagged);
+    trace_field_int("pvid", (long long)in->pvid);
+    trace_commit();
 
     if (len < ETH_HLEN)
         return;
@@ -269,14 +342,23 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     f.src = frame + 6;
     f.dst = frame;
     f.vid = vid;
+    f.id = id;
 
     br_handle_frame_finish(&f);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     struct pollfd pfds[BR_MAX_PORTS];
+    const char *trace_path = NULL;
     int i;
+
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc)
+            trace_path = argv[++i];
+    }
+    if (trace_path != NULL)
+        trace_open(trace_path);
 
     setvbuf(stderr, NULL, _IONBF, 0);
 
@@ -284,6 +366,7 @@ int main(void)
         if (open_port(&br_ports[i]) < 0) {
             fprintf(stderr, "l2-switch: cannot open %s: %s\n",
                     br_ports[i].name, strerror(errno));
+            trace_close();
             return 1;
         }
         pfds[i].fd = br_ports[i].fd;

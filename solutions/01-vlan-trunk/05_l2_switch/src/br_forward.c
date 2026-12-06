@@ -16,19 +16,23 @@ void br_handle_frame_finish(struct br_frame *f)
     if (f == NULL || f->in == NULL)
         return;
 
-    br_fdb_update(f->in, f->src, f->vid);
+    /* @step fdb-update */
+    br_fdb_update(f->id, f->in, f->src, f->vid);
 
     if (f->dst[0] & 0x01) {
+        /* @step flood */
         br_flood(f, f->vid);
         return;
     }
 
-    to = br_fdb_find(f->dst, f->vid);
+    /* @step fdb-lookup */
+    to = br_fdb_find(f->id, f->dst, f->vid);
     if (to == NULL) {
         br_flood(f, f->vid);
         return;
     }
 
+    /* @step br-forward */
     br_forward(to, f);
 }
 

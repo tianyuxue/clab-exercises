@@ -30,6 +30,7 @@ struct br_frame {
     const uint8_t *src;
     const uint8_t *dst;
     uint16_t vid;
+    uint32_t id;
 };
 
 struct fdb_entry {
@@ -49,8 +50,9 @@ void br_forward(struct br_port *to, struct br_frame *f);
 bool port_in_vlan(const struct br_port *p, uint16_t vid);
 uint64_t now_ms(void);
 
-void br_fdb_update(struct br_port *p, const uint8_t *mac, uint16_t vid);
-struct br_port *br_fdb_find(const uint8_t *mac, uint16_t vid);
+int br_fdb_update(uint32_t id, struct br_port *p, const uint8_t *mac,
+                  uint16_t vid);
+struct br_port *br_fdb_find(uint32_t id, const uint8_t *mac, uint16_t vid);
 void br_handle_frame_finish(struct br_frame *f);
 void br_flood(struct br_frame *f, uint16_t vid);
 
