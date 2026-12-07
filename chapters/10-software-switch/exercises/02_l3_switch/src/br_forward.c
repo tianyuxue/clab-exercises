@@ -33,6 +33,10 @@ void br_handle_frame_finish(struct br_frame *f)
         return;
     }
 
+    /* Do not send a known unicast back out of its ingress port. */
+    if (to == f->in)
+        return;
+
     /* @step br-forward */
     br_forward(to, f);
 }
