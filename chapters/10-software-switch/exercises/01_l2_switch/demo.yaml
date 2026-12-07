@@ -1,0 +1,171 @@
+version: 1
+
+video:
+  minimap:
+    width: 600
+    opacity: 0.88
+    border: true
+    ports: focus
+  topology:
+    style: native
+
+scenes:
+  - id: l1-same-vlan
+    title: 同 VLAN 通信
+    caption: ""
+    hold: 2s
+    topology:
+      focus: [h1, sw, h2]
+      labels: ["h1:eth1", "h2:eth1"]
+    steps:
+      - command: select
+        node: h1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ip neigh flush all; ping -c 3 10.0.10.2\n"
+      - command: wait
+        text: "3 received"
+        timeout: 8s
+
+  - id: l2-trunk
+    title: Trunk 承载两个 VLAN
+    caption: ""
+    hold: 2s
+    topology:
+      focus: [h4, sw, h1, h3]
+      labels: ["h4:eth1", "h1:eth1", "h3:eth1"]
+    steps:
+      - command: select
+        node: h4
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ip neigh flush all; ping -I eth1.10 -c 3 10.0.10.1\n"
+      - command: wait
+        text: "3 received"
+        timeout: 8s
+      - command: input
+        text: "ping -I eth1.20 -c 3 10.0.20.1\n"
+      - command: wait
+        text: "3 received"
+        timeout: 8s
+
+  - id: l3-unknown-unicast
+    title: 未知单播探针
+    caption: ""
+    hold: 3s
+    topology:
+      focus: [h1, sw, h2, h4]
+      labels: ["h1:eth1"]
+    steps:
+      - command: select
+        node: sw
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "rm -f /tmp/eth4.txt; timeout 6 tcpdump -i eth4 -e -nn icmp > /tmp/eth4.txt 2>&1 &\n"
+      - command: select
+        node: h1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1; ping -c 1 -W 1 10.0.10.99\n"
+      - command: wait
+        text: "100% packet loss"
+        timeout: 5s
+      - command: tab
+        tab: 1
+      - command: input
+        text: "sleep 7; cat /tmp/eth4.txt\n"
+      - command: wait
+        text: "vlan 10"
+        timeout: 12s
+
+  - id: l4-known-unicast
+    title: 已知单播不再泛洪
+    caption: ""
+    hold: 3s
+    topology:
+      focus: [h1, sw, h2, h4]
+      labels: ["h1:eth1", "h2:eth1"]
+    steps:
+      - command: select
+        node: sw
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "rm -f /tmp/eth4-known.txt; timeout 5 tcpdump -i eth4 -e -nn icmp > /tmp/eth4-known.txt 2>&1 &\n"
+      - command: select
+        node: h1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ping -c 3 10.0.10.2\n"
+      - command: wait
+        text: "3 received"
+        timeout: 8s
+      - command: tab
+        tab: 1
+      - command: input
+        text: "sleep 6; cat /tmp/eth4-known.txt\n"
+
+  - id: l5-no-gateway
+    title: 跨 VLAN 失败在网关 ARP
+    caption: ""
+    hold: 3s
+    topology:
+      focus: [h1, sw, h3]
+      labels: ["h1:eth1", "h3:eth1"]
+    steps:
+      - command: select
+        node: h1
+      - command: open
+        target: node-actions
+      - command: choose
+        action: ssh
+      - command: wait
+        text: "#"
+        timeout: 15s
+      - command: input
+        text: "ip route\n"
+      - command: wait
+        text: "10.0.20.0/24"
+        timeout: 5s
+      - command: input
+        text: "ip neigh flush all; ping -c 1 -W 1 10.0.20.1\n"
+      - command: wait
+        text: "100% packet loss"
+        timeout: 5s
+      - command: input
+        text: "ip neigh show 10.0.10.254\n"
