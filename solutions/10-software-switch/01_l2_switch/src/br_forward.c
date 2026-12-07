@@ -48,6 +48,7 @@ void br_handle_frame_finish(struct br_frame *f)
  * drop the frame and leave an egress_drop in the trace.
  * See net/bridge/br_forward.c:br_flood().
  */
+/* @view br_flood */
 void br_flood(struct br_frame *f, uint16_t vid)
 {
     int i;
@@ -55,6 +56,7 @@ void br_flood(struct br_frame *f, uint16_t vid)
     if (f == NULL)
         return;
 
+    /* @step flood-loop */
     for (i = 0; i < br_nports; i++) {
         struct br_port *p = &br_ports[i];
 
@@ -65,3 +67,4 @@ void br_flood(struct br_frame *f, uint16_t vid)
         br_forward(p, f);
     }
 }
+/* @endview */

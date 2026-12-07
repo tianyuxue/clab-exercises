@@ -154,6 +154,7 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
      * The port's member table decides this: a VID marked tagged leaves with
      * an 802.1Q header, an untagged VID leaves without one.
      */
+    /* @view port_send_tag */
     /* @step port-send */
     tagged = port_vlan_tagged(p, vid);
     if (tagged) {
@@ -171,6 +172,7 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
         frame = out;
         frame_len = len + VLAN_HLEN;
     }
+    /* @endview */
 
     trace_event("tx", "port-send");
     trace_field_int("id", (long long)id);
@@ -285,6 +287,7 @@ void br_forward(struct br_port *to, struct br_frame *f)
     br_egress(f, to);
 }
 
+/* @view br_egress */
 void br_egress(struct br_frame *f, struct br_port *out)
 {
     if (f == NULL || out == NULL)
@@ -303,6 +306,7 @@ void br_egress(struct br_frame *f, struct br_port *out)
 
     port_send(out, f->data, f->len, f->vid, f->id);
 }
+/* @endview */
 
 /* @view br_ingress_parse */
 bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
