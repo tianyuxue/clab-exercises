@@ -6,6 +6,7 @@ video:
     opacity: 0.88
     border: true
     ports: focus
+    hide_during: [capture]
   topology:
     style: native
 
@@ -64,31 +65,24 @@ scenes:
   - id: l3-unknown-unicast
     title: 未知单播探针
     caption: ""
-    hold: 3s
+    hold: 6s
     topology:
       focus: [h1, sw, h2, h4]
       labels: ["h1:eth1"]
     steps:
+      - command: tab
+        tab: 1
       - command: select
         node: sw
+        interface: eth4
       - command: open
-        target: node-actions
+        target: interface-actions
       - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
-      - command: input
-        text: "rm -f /tmp/eth4.txt; timeout 6 tcpdump -i eth4 -e -nn icmp > /tmp/eth4.txt 2>&1 &\n"
-      - command: select
+        action: interface-capture
+      - command: choose
+        action: filter:icmp
+      - command: session
         node: h1
-      - command: open
-        target: node-actions
-      - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
       - command: input
         text: "ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1; ping -c 1 -W 1 10.0.10.99\n"
       - command: wait
@@ -96,40 +90,32 @@ scenes:
         timeout: 5s
       - command: tab
         tab: 1
-      - command: input
-        text: "sleep 7; cat /tmp/eth4.txt\n"
-      - command: wait
-        text: "vlan 10"
-        timeout: 12s
+      - command: capture
+        action: pause
 
   - id: l4-known-unicast
     title: 已知单播不再泛洪
     caption: ""
-    hold: 3s
+    hold: 6s
     topology:
       focus: [h1, sw, h2, h4]
       labels: ["h1:eth1", "h2:eth1"]
     steps:
+      - command: capture
+        action: close
+      - command: tab
+        tab: 1
       - command: select
         node: sw
+        interface: eth4
       - command: open
-        target: node-actions
+        target: interface-actions
       - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
-      - command: input
-        text: "rm -f /tmp/eth4-known.txt; timeout 5 tcpdump -i eth4 -e -nn icmp > /tmp/eth4-known.txt 2>&1 &\n"
-      - command: select
+        action: interface-capture
+      - command: choose
+        action: filter:icmp
+      - command: session
         node: h1
-      - command: open
-        target: node-actions
-      - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
       - command: input
         text: "ping -c 3 10.0.10.2\n"
       - command: wait
@@ -137,26 +123,21 @@ scenes:
         timeout: 8s
       - command: tab
         tab: 1
-      - command: input
-        text: "sleep 6; cat /tmp/eth4-known.txt\n"
+      - command: capture
+        action: pause
 
   - id: l5-no-gateway
     title: 跨 VLAN 失败在网关 ARP
     caption: ""
-    hold: 3s
+    hold: 4s
     topology:
       focus: [h1, sw, h3]
       labels: ["h1:eth1", "h3:eth1"]
     steps:
-      - command: select
+      - command: capture
+        action: close
+      - command: session
         node: h1
-      - command: open
-        target: node-actions
-      - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
       - command: input
         text: "ip route\n"
       - command: wait
