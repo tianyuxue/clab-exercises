@@ -10,6 +10,7 @@ struct fdb_entry br_fdb[BR_FDB_SIZE];
  * Key: (MAC, VID) - the same MAC in two VLANs is two separate entries.
  * Existing entry: refresh its port and last_seen_ms (MAC move).
  * Table full: evict the oldest entry.
+ * Reject multicast and all-zero source MACs (not valid host addresses).
  * Return 1 when a new entry was inserted, 0 when an entry was refreshed.
  * See net/bridge/br_fdb.c:br_fdb_update().
  */

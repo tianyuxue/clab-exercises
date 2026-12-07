@@ -11,6 +11,13 @@ static int mac_equal(const uint8_t *a, const uint8_t *b)
     return memcmp(a, b, ETH_ALEN) == 0;
 }
 
+static int mac_is_zero(const uint8_t *mac)
+{
+    static const uint8_t zero[ETH_ALEN] = {0};
+
+    return memcmp(mac, zero, ETH_ALEN) == 0;
+}
+
 static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
 {
     snprintf(buf, n, "%02x:%02x:%02x:%02x:%02x:%02x",
@@ -34,6 +41,10 @@ int br_fdb_update(uint32_t id, struct br_port *p, const uint8_t *mac,
     int is_new = 0;
     char text[18];
     int i;
+
+    /* A multicast or all-zero source is not a valid host MAC. */
+    if ((mac[0] & 0x01) != 0 || mac_is_zero(mac))
+        return 0;
 
     for (i = 0; i < BR_FDB_SIZE; i++) {
         if (br_fdb[i].used && br_fdb[i].vid == vid &&

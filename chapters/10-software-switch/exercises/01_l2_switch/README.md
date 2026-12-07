@@ -19,9 +19,9 @@ h4 (trunk)  ── sw:eth4 trunk 10,20（eth1.10 / eth1.20）
 | eth3 | access | PVID 20（h3） |
 | eth4 | trunk | VLAN 10、20 tagged，无 native VLAN（h4） |
 
-端口成员表是 `{vid, tagged}`：eth1–eth3 各有一条 `{10,false}` / `{20,false}`，eth4 是
-`{10,true}`、`{20,true}`。`tagged=false` 表示这个 VID 从该口出去时不带标签，
-`tagged=true` 表示带 802.1Q。
+端口成员表是 `{vid, egress_tagged}`：eth1–eth3 各有一条 `{10,false}` / `{20,false}`，eth4 是
+`{10,true}`、`{20,true}`。`egress_tagged=false` 表示这个 VID 从该口出去时不带标签，
+`egress_tagged=true` 表示带 802.1Q。
 
 h4 的两个子接口共用 MAC `02:00:00:00:aa:04`。同一个 MAC 在两个 VLAN 里必须各有一条
 FDB 表项。
@@ -38,7 +38,7 @@ FDB 表项。
 
 1. **学习**：按 `(MAC, VID)` 记住源 MAC 从哪个口进来；同一个 MAC 换端口时要更新。
 2. **泛洪**：广播和未知单播发给同 VLAN 的其他端口，跳过入端口。
-3. **转发**：已知单播只发给学习到的端口；出口带不带标签由成员表的 `tagged` 决定。
+3. **转发**：已知单播只发给学习到的端口；出口带不带标签由成员表的 `egress_tagged` 决定。
 4. **隔离**：VLAN20 的 h3 不能收到 VLAN10 的帧。
 
 ## 构建和验证

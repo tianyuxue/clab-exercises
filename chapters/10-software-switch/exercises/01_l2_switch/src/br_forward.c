@@ -7,7 +7,8 @@
  * 2) broadcast/multicast destination -> br_flood();
  * 3) known unicast -> br_forward(dst_port);
  * 4) unknown unicast -> br_flood().
- * Never send the frame back out of its ingress port.
+ * Never send the frame back out of its ingress port, including the
+ * known-unicast path (destination learned on the ingress port).
  * See net/bridge/br_input.c:br_handle_frame_finish().
  */
 void br_handle_frame_finish(struct br_frame *f)

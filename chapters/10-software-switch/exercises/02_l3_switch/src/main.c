@@ -93,9 +93,21 @@ bool port_vlan_tagged(const struct br_port *p, uint16_t vid)
 
     for (i = 0; i < p->n_vlans; i++) {
         if (p->vlans[i].vid == vid)
-            return p->vlans[i].tagged;
+            return p->vlans[i].egress_tagged;
     }
     return false;
+}
+
+void br_fdb_age(void)
+{
+    uint64_t now = now_ms();
+    int i;
+
+    for (i = 0; i < BR_FDB_SIZE; i++) {
+        if (br_fdb[i].used &&
+            now - br_fdb[i].last_seen_ms > BR_FDB_AGING_MS)
+            br_fdb[i].used = 0;
+    }
 }
 
 static int open_port(struct br_port *p)
@@ -194,8 +206,14 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
     memcpy(sll.sll_addr, data, ETH_ALEN);
 
     if (sendto(p->fd, frame, frame_len, 0,
-               (struct sockaddr *)&sll, sizeof(sll)) < 0)
+               (struct sockaddr *)&sll, sizeof(sll)) < 0) {
+        trace_event("tx_error", "port-send");
+        trace_field_int("id", (long long)id);
+        trace_field_str("port", p->name);
+        trace_field_int("errno", errno);
+        trace_commit();
         perror("sendto");
+    }
 }
 
 /*
@@ -279,6 +297,8 @@ void br_forward(struct br_port *to, struct br_frame *f)
     trace_event("forward", "br-forward");
     trace_field_int("id", (long long)f->id);
     trace_field_str("port", to->name);
+    if (f->in != NULL)
+        trace_field_str("from", f->in->name);
     trace_field_int("vid", (long long)f->vid);
     trace_commit();
 
@@ -410,8 +430,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
 
     id = ++next_frame_id;
     /* @step receive */
-    tagged = len >= ETH_HLEN + VLAN_HLEN &&
-             frame[12] == 0x81 && frame[13] == 0x00;
+    tagged = frame[12] == 0x81 && frame[13] == 0x00;
 /* @endview */
 
     fmt_mac(smac, sizeof(smac), frame + 6);
@@ -426,6 +445,15 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
     trace_field_bool("tagged", tagged);
     trace_commit();
 
+    if (tagged && len < ETH_HLEN + VLAN_HLEN) {
+        trace_event("drop", "vlan-classify");
+        trace_field_int("id", (long long)id);
+        trace_field_str("port", in->name);
+        trace_field_str("reason", "too_short");
+        trace_commit();
+        return false;
+    }
+
 /* @view br_ingress_vlan */
     /*
      * Admission rules, matching Linux bridge VLAN filtering:
@@ -439,7 +467,15 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
         uint16_t tci = (uint16_t)(((uint16_t)frame[14] << 8) | frame[15]);
 
         vid = tci & VLAN_VID_MASK;
-        if (vid == 0 || !port_in_vlan(in, vid)) {
+        if (vid == 0 || vid == VLAN_VID_MASK) {
+            trace_event("drop", "vlan-classify");
+            trace_field_int("id", (long long)id);
+            trace_field_str("port", in->name);
+            trace_field_str("reason", "invalid_vid");
+            trace_commit();
+            return false;
+        }
+        if (!port_in_vlan(in, vid)) {
             trace_event("drop", "vlan-classify");
             trace_field_int("id", (long long)id);
             trace_field_str("port", in->name);
@@ -453,7 +489,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
         len -= VLAN_HLEN;
     } else {
         vid = in->pvid;
-        if (vid == 0) {
+        if (vid == 0 || vid == VLAN_VID_MASK) {
             trace_event("drop", "vlan-classify");
             trace_field_int("id", (long long)id);
             trace_field_str("port", in->name);
@@ -525,7 +561,10 @@ int main(int argc, char **argv)
                     "eth3 access 20; eth4 trunk 10,20\n");
 
     for (;;) {
-        int n = poll(pfds, (nfds_t)br_nports, -1);
+        int n;
+
+        br_fdb_age();
+        n = poll(pfds, (nfds_t)br_nports, 1000);
 
         if (n < 0) {
             if (errno == EINTR)
@@ -533,6 +572,8 @@ int main(int argc, char **argv)
             perror("poll");
             return 1;
         }
+        if (n == 0)
+            continue;
 
         for (i = 0; i < br_nports; i++) {
             uint8_t buf[FRAME_MAX];
