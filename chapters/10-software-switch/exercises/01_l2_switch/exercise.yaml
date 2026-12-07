@@ -116,12 +116,21 @@ assertions:
     match:
       exit_code: 0
     hint: 这条给 h3 的 MAC 造一个 VLAN10 帧；正常交换机只会在 VLAN10 里泛洪，不会送到 eth3。
-  - name: eth3 看不到 h1 的帧，但能看到 h3 的 ARP
+  - name: 没有发生 egress filtering 丢包
     type: exec
     layer: data-plane
     node: sw
     cmd: |
-      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:10:01" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:20:01 and arp" 2>/dev/null | wc -l); [ "$a" -eq 0 ] && [ "$b" -gt 0 ]'
+      sh -c 'sleep 1; total=$(wc -l < /tmp/trace.jsonl); n=$(grep -c "\"ev\":\"egress_drop\"" /tmp/trace.jsonl || true); [ "$total" -gt 0 ] && [ "$n" -eq 0 ]'
     match:
       exit_code: 0
-    hint: eth3 是 VLAN20 的 access 口；它应该看到 h3 自己的 ARP，但绝不能出现 h1 的帧。
+    hint: br_flood 必须在调用 br_forward 前跳过非成员端口；漏掉时 br_egress 会兜底丢弃，并在 trace 里留下 egress_drop。
+  - name: eth3 抓包仍然存活
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth3.pcap -nn "ether src 02:00:00:00:20:01 and arp" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: 这是正向对照，证明 eth3 的 pcap 不是空的；VLAN 隔离由上面那条 trace 断言判定。

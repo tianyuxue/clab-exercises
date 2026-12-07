@@ -17,8 +17,8 @@ void br_handle_frame_finish(struct br_frame *f)
 
 /*
  * TODO: flood to every port in this frame's VLAN except the ingress port.
- * port_in_vlan(p, vid) tells you membership; skipping it leaks traffic into
- * other VLANs. br_forward() intentionally does not check membership for you.
+ * port_in_vlan(p, vid) tells you membership; skipping it makes br_egress()
+ * drop the frame and leave an egress_drop in the trace.
  * See net/bridge/br_forward.c:br_flood().
  */
 void br_flood(struct br_frame *f, uint16_t vid)

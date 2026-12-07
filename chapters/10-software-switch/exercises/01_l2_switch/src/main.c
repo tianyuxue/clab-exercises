@@ -31,10 +31,10 @@
 #endif
 
 struct br_port br_ports[BR_MAX_PORTS] = {
-    { .name = "eth1", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
-    { .name = "eth2", .is_trunk = 0, .pvid = 10, .vlans = {10}, .n_vlans = 1 },
-    { .name = "eth3", .is_trunk = 0, .pvid = 20, .vlans = {20}, .n_vlans = 1 },
-    { .name = "eth4", .is_trunk = 1, .pvid = 0, .vlans = {10, 20}, .n_vlans = 2 },
+    { .name = "eth1", .pvid = 10, .vlans = {{10, false}}, .n_vlans = 1 },
+    { .name = "eth2", .pvid = 10, .vlans = {{10, false}}, .n_vlans = 1 },
+    { .name = "eth3", .pvid = 20, .vlans = {{20, false}}, .n_vlans = 1 },
+    { .name = "eth4", .pvid = 0,  .vlans = {{10, true}, {20, true}}, .n_vlans = 2 },
 };
 
 int br_nports = 4;
@@ -61,8 +61,19 @@ bool port_in_vlan(const struct br_port *p, uint16_t vid)
     int i;
 
     for (i = 0; i < p->n_vlans; i++) {
-        if (p->vlans[i] == vid)
+        if (p->vlans[i].vid == vid)
             return true;
+    }
+    return false;
+}
+
+bool port_vlan_tagged(const struct br_port *p, uint16_t vid)
+{
+    int i;
+
+    for (i = 0; i < p->n_vlans; i++) {
+        if (p->vlans[i].vid == vid)
+            return p->vlans[i].tagged;
     }
     return false;
 }
@@ -128,11 +139,12 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
         return;
 
     /*
-     * Access ports always send untagged. A trunk sends tagged unless this is
-     * the native VLAN (pvid); a pvid of 0 means the trunk has no native VLAN.
+     * The port's member table decides this: a VID marked tagged leaves with
+     * an 802.1Q header, an untagged VID leaves without one.
      */
     /* @step port-send */
-    if (p->is_trunk && vid != p->pvid) {
+    tagged = port_vlan_tagged(p, vid);
+    if (tagged) {
         if (len + VLAN_HLEN > sizeof(out)) {
             fprintf(stderr, "l2-switch: frame too large to tag on %s (%zu bytes)\n",
                     p->name, len);
@@ -147,8 +159,6 @@ static void port_send(struct br_port *p, const uint8_t *data, size_t len,
         frame = out;
         frame_len = len + VLAN_HLEN;
     }
-
-    tagged = p->is_trunk && vid != p->pvid;
 
     trace_event("tx", "port-send");
     trace_field_int("id", (long long)id);
@@ -260,10 +270,21 @@ void br_egress(struct br_frame *f, struct br_port *out)
     if (f == NULL || out == NULL)
         return;
 
+    /* @step egress-filter */
+    if (!port_in_vlan(out, f->vid)) {
+        trace_event("egress_drop", "egress-filter");
+        trace_field_int("id", (long long)f->id);
+        trace_field_str("port", out->name);
+        trace_field_int("vid", (long long)f->vid);
+        trace_field_str("reason", "egress_not_member");
+        trace_commit();
+        return;
+    }
+
     port_send(out, f->data, f->len, f->vid, f->id);
 }
 
-/* @view br_handle_frame_parse */
+/* @view br_ingress_parse */
 bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
                 struct br_frame *f)
 {
@@ -294,7 +315,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
     trace_field_bool("tagged", tagged);
     trace_commit();
 
-/* @view br_handle_frame_vlan */
+/* @view br_ingress_vlan */
     /*
      * Admission rules, matching Linux bridge VLAN filtering:
      * - tagged frame: its VID must be a member of the ingress port;

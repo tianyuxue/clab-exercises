@@ -19,6 +19,10 @@ h4 (trunk)  ── sw:eth4 trunk 10,20（eth1.10 / eth1.20）
 | eth3 | access | PVID 20（h3） |
 | eth4 | trunk | VLAN 10、20 tagged，无 native VLAN（h4） |
 
+端口成员表是 `{vid, tagged}`：eth1–eth3 各有一条 `{10,false}` / `{20,false}`，eth4 是
+`{10,true}`、`{20,true}`。`tagged=false` 表示这个 VID 从该口出去时不带标签，
+`tagged=true` 表示带 802.1Q。
+
 h4 的两个子接口共用 MAC `02:00:00:00:aa:04`。同一个 MAC 在两个 VLAN 里必须各有一条
 FDB 表项。
 
@@ -34,7 +38,7 @@ FDB 表项。
 
 1. **学习**：按 `(MAC, VID)` 记住源 MAC 从哪个口进来；同一个 MAC 换端口时要更新。
 2. **泛洪**：广播和未知单播发给同 VLAN 的其他端口，跳过入端口。
-3. **转发**：已知单播只发给学习到的端口；trunk 出方向带标签，access 口不带标签。
+3. **转发**：已知单播只发给学习到的端口；出口带不带标签由成员表的 `tagged` 决定。
 4. **隔离**：VLAN20 的 h3 不能收到 VLAN10 的帧。
 
 ## 构建和验证
@@ -79,5 +83,5 @@ docker exec <h1> ping -c 1 -W 1 10.0.10.99
 
 - FDB 只用 MAC 做键：h4 的同一个 MAC 在 VLAN10 和 VLAN20 会互相覆盖。
 - 泛洪时忘了跳过入端口：帧会被复制回入端口。
-- 泛洪时忘了 `port_in_vlan()`：VLAN10 的帧会从 h3 的 VLAN20 口出去。
+- 泛洪时忘了 `port_in_vlan()`：`br_egress()` 会兜底丢弃，并在 trace 里留下 `egress_drop`；断言查的就是这条。
 - 只在 access 口学习：h4 从 trunk 进来的帧学不到，回程会被泛洪。

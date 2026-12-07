@@ -13,13 +13,17 @@
 #define BR_FDB_SIZE 64
 #define BR_MAX_VLANS 8
 
+struct br_vlan {
+    uint16_t vid;
+    bool tagged;              /* true: egress tagged; false: egress untagged */
+};
+
 struct br_port {
     const char *name;
     int ifindex;
     int fd;
-    int is_trunk;
     uint16_t pvid;
-    uint16_t vlans[BR_MAX_VLANS];
+    struct br_vlan vlans[BR_MAX_VLANS];
     int n_vlans;
 };
 
@@ -50,6 +54,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
 void br_egress(struct br_frame *f, struct br_port *out);
 void br_forward(struct br_port *to, struct br_frame *f);
 bool port_in_vlan(const struct br_port *p, uint16_t vid);
+bool port_vlan_tagged(const struct br_port *p, uint16_t vid);
 uint64_t now_ms(void);
 
 int br_fdb_update(uint32_t id, struct br_port *p, const uint8_t *mac,
