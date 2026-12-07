@@ -272,7 +272,15 @@ void br_forward(struct br_port *to, struct br_frame *f)
     trace_field_int("vid", (long long)f->vid);
     trace_commit();
 
-    port_send(to, f->data, f->len, f->vid, f->id);
+    br_egress(f, to);
+}
+
+void br_egress(struct br_frame *f, struct br_port *out)
+{
+    if (f == NULL || out == NULL)
+        return;
+
+    port_send(out, f->data, f->len, f->vid, f->id);
 }
 
 const struct svi *svi_for_vid(uint16_t vid)
@@ -361,9 +369,9 @@ void br_emit(uint16_t vid, const uint8_t *data, size_t len,
 }
 
 /* @view br_handle_frame_parse */
-void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
+bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
+                struct br_frame *f)
 {
-    struct br_frame f;
     uint16_t vid;
     uint32_t id;
     char smac[18];
@@ -371,7 +379,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     bool tagged;
 
     if (len < ETH_HLEN)
-        return;
+        return false;
 
     id = ++next_frame_id;
     /* @step receive */
@@ -410,7 +418,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
             trace_field_str("port", in->name);
             trace_field_str("reason", "vlan_not_member");
             trace_commit();
-            return;
+            return false;
         }
 
         /* Strip the 802.1Q header; the switch forwards plain Ethernet. */
@@ -424,7 +432,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
             trace_field_str("port", in->name);
             trace_field_str("reason", "no_pvid");
             trace_commit();
-            return;
+            return false;
         }
         if (!port_in_vlan(in, vid)) {
             trace_event("drop", "vlan-classify");
@@ -432,7 +440,7 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
             trace_field_str("port", in->name);
             trace_field_str("reason", "vlan_not_member");
             trace_commit();
-            return;
+            return false;
         }
     }
 /* @endview */
@@ -446,20 +454,17 @@ void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len)
     trace_commit();
 
     if (len < ETH_HLEN)
-        return;
+        return false;
 
-    f.in = in;
-    f.data = frame;
-    f.len = len;
-    f.src = frame + 6;
-    f.dst = frame;
-    f.vid = vid;
-    f.id = id;
+    f->in = in;
+    f->data = frame;
+    f->len = len;
+    f->src = frame + 6;
+    f->dst = frame;
+    f->vid = vid;
+    f->id = id;
 
-    br_fdb_update(f.id, f.in, f.src, f.vid);
-    if (l3_handle_frame(&f))
-        return;
-    br_handle_frame_finish(&f);
+    return true;
 }
 
 int main(int argc, char **argv)
@@ -510,8 +515,15 @@ int main(int argc, char **argv)
                 continue;
 
             got = recv_packet(&br_ports[i], buf, sizeof(buf));
-            if (got > 0)
-                br_handle_frame(&br_ports[i], buf, (size_t)got);
+            if (got > 0) {
+                struct br_frame f;
+
+                if (br_ingress(&br_ports[i], buf, (size_t)got, &f)) {
+                    br_fdb_update(f.id, f.in, f.src, f.vid);
+                    if (!l3_handle_frame(&f))
+                        br_handle_frame_finish(&f);
+                }
+            }
         }
     }
 }

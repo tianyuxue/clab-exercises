@@ -45,7 +45,9 @@ extern struct br_port br_ports[BR_MAX_PORTS];
 extern int br_nports;
 extern struct fdb_entry br_fdb[BR_FDB_SIZE];
 
-void br_handle_frame(struct br_port *in, uint8_t *frame, size_t len);
+bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
+                struct br_frame *f);
+void br_egress(struct br_frame *f, struct br_port *out);
 void br_forward(struct br_port *to, struct br_frame *f);
 bool port_in_vlan(const struct br_port *p, uint16_t vid);
 uint64_t now_ms(void);
