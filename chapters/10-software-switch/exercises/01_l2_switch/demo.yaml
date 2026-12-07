@@ -14,7 +14,7 @@ scenes:
   - id: l1-same-vlan
     title: 同 VLAN 通信
     caption: ""
-    hold: 2s
+    hold: 32s
     topology:
       focus: [h1, sw, h2]
       labels: ["h1:eth1", "h2:eth1"]
@@ -29,6 +29,7 @@ scenes:
         text: "#"
         timeout: 15s
       - command: input
+        reveal: instant
         text: "ip neigh flush all; ping -c 3 10.0.10.2\n"
       - command: wait
         text: "3 received"
@@ -37,7 +38,7 @@ scenes:
   - id: l2-trunk
     title: Trunk 承载两个 VLAN
     caption: ""
-    hold: 2s
+    hold: 35s
     topology:
       focus: [h4, sw, h1, h3]
       labels: ["h4:eth1", "h1:eth1", "h3:eth1"]
@@ -52,11 +53,13 @@ scenes:
         text: "#"
         timeout: 15s
       - command: input
+        reveal: instant
         text: "ip neigh flush all; ping -I eth1.10 -c 3 10.0.10.1\n"
       - command: wait
         text: "3 received"
         timeout: 8s
       - command: input
+        reveal: instant
         text: "ping -I eth1.20 -c 3 10.0.20.1\n"
       - command: wait
         text: "3 received"
@@ -65,10 +68,10 @@ scenes:
   - id: l3-unknown-unicast
     title: 未知单播探针
     caption: ""
-    hold: 6s
+    hold: 38s
     topology:
       focus: [h1, sw, h2, h4]
-      labels: ["h1:eth1"]
+      labels: ["h1:eth1", "sw:eth4"]
     steps:
       - command: tab
         tab: 1
@@ -80,10 +83,11 @@ scenes:
       - command: choose
         action: interface-capture
       - command: choose
-        action: filter:icmp
+        action: "filter:"
       - command: session
         node: h1
       - command: input
+        reveal: instant
         text: "ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1; ping -c 1 -W 1 10.0.10.99\n"
       - command: wait
         text: "100% packet loss"
@@ -96,10 +100,10 @@ scenes:
   - id: l4-known-unicast
     title: 已知单播不再泛洪
     caption: ""
-    hold: 6s
+    hold: 18s
     topology:
       focus: [h1, sw, h2, h4]
-      labels: ["h1:eth1", "h2:eth1"]
+      labels: ["h1:eth1", "h2:eth1", "sw:eth4"]
     steps:
       - command: capture
         action: close
@@ -113,10 +117,11 @@ scenes:
       - command: choose
         action: interface-capture
       - command: choose
-        action: filter:icmp
+        action: "filter:"
       - command: session
         node: h1
       - command: input
+        reveal: instant
         text: "ping -c 3 10.0.10.2\n"
       - command: wait
         text: "3 received"
@@ -129,7 +134,7 @@ scenes:
   - id: l5-no-gateway
     title: 跨 VLAN 失败在网关 ARP
     caption: ""
-    hold: 4s
+    hold: 65s
     topology:
       focus: [h1, sw, h3]
       labels: ["h1:eth1", "h3:eth1"]
@@ -139,14 +144,17 @@ scenes:
       - command: session
         node: h1
       - command: input
+        reveal: instant
         text: "ip route\n"
       - command: wait
         text: "10.0.20.0/24"
         timeout: 5s
       - command: input
+        reveal: instant
         text: "ip neigh flush all; ping -c 1 -W 1 10.0.20.1\n"
       - command: wait
         text: "100% packet loss"
         timeout: 5s
       - command: input
+        reveal: instant
         text: "ip neigh show 10.0.10.254\n"
