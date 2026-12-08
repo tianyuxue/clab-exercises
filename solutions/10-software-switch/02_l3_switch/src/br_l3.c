@@ -71,6 +71,21 @@ static void arp_request(uint16_t vid, uint32_t target)
     trace_commit();
 }
 
+/* Learning is limited to senders inside the VLAN's connected prefixes.
+ * This filters obviously invalid addresses; it is not anti-spoofing. */
+static bool spa_on_link(uint16_t vid, uint32_t ip)
+{
+    int i;
+
+    for (i = 0; i < br_nroutes; i++) {
+        if (!br_routes[i].used || br_routes[i].vid != vid)
+            continue;
+        if ((ip & br_routes[i].mask) == br_routes[i].network)
+            return true;
+    }
+    return false;
+}
+
 /* @step arp-handle */
 bool arp_handle(struct br_frame *f)
 {
@@ -92,7 +107,8 @@ bool arp_handle(struct br_frame *f)
     tpa = ntohl(req->tpa);
     svi = svi_for_vid(f->vid);
 
-    neighbor_update(f->vid, spa, req->sha);
+    if (spa != 0 && spa_on_link(f->vid, spa))
+        neighbor_update(f->vid, spa, req->sha);
 
     if (op == 1 && svi != NULL && tpa == svi->ip) {
         trace_event("arp_request", "arp-handle");

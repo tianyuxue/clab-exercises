@@ -104,9 +104,26 @@ bool l3_handle_frame(struct br_frame *f)
     return true;
 }
 
+/* Learning is limited to senders inside the VLAN's connected prefixes.
+ * This filters obviously invalid addresses; it is not anti-spoofing. */
+static bool __attribute__((unused)) spa_on_link(uint16_t vid, uint32_t ip)
+{
+    int i;
+
+    for (i = 0; i < br_nroutes; i++) {
+        if (!br_routes[i].used || br_routes[i].vid != vid)
+            continue;
+        if ((ip & br_routes[i].mask) == br_routes[i].network)
+            return true;
+    }
+    return false;
+}
+
 /*
  * TODO: handle one ARP frame.
- * - Learn the sender: neighbor_update(f->vid, spa, req->sha).
+ * - Learn the sender only when spa is non-zero and spa_on_link(f->vid, spa)
+ *   says it belongs to one of the VLAN's connected prefixes.
+ *   neighbor_update(f->vid, spa, req->sha).
  * - Request (op 1) for this VLAN's SVI IP: call arp_reply(), then return false
  *   so the request is still flooded inside the VLAN.
  * - Reply (op 2) addressed to the SVI MAC: return true, it is consumed.
