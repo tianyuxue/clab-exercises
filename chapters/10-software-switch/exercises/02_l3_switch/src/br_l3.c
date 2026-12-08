@@ -92,6 +92,14 @@ bool l3_handle_frame(struct br_frame *f)
     if (svi == NULL || memcmp(f->dst, svi->mac, ETH_ALEN) != 0)
         return false;
 
+    /* No local IP stack in this exercise: a packet addressed to the SVI's
+     * own IP is consumed here instead of being routed. */
+    if (f->len >= 14 + sizeof(struct ipv4_hdr)) {
+        const struct ipv4_hdr *ip = (const struct ipv4_hdr *)(f->data + 14);
+        if (ntohl(ip->dst) == svi->ip)
+            return true;
+    }
+
     l3_forward(f);
     return true;
 }
@@ -125,8 +133,8 @@ const struct route *route_lookup(uint32_t dst)
 /*
  * TODO: resolve `ip` in one VLAN.
  * - neighbor_lookup(vid, ip): hit -> copy the MAC into mac_out, return true.
- * - miss -> call arp_request(vid, ip) and return false; the frame is dropped
- *   and the host retries after the ARP reply.
+ * - miss -> call arp_request(vid, ip) and return false; the frame is dropped.
+ *   The host's next Echo Request succeeds after the ARP reply.
  */
 bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out)
 {

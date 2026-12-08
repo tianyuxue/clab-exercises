@@ -7,7 +7,7 @@ timeout: 150s
 hints:
   - "SVI 是 VLAN 的三层接口：VLAN10 是 10.0.10.254/24，VLAN20 是 10.0.20.254/24。"
   - "目的 MAC 是 SVI 的 MAC，才交给三层；广播 ARP 既要在 VLAN 内泛洪，也要交给本机 ARP 处理。"
-  - "ARP 没解析时直接丢当前帧，主机会重传；不要在 l3_forward 里排队。"
+  - "ARP 没解析时直接丢当前帧；ping 会按间隔继续发新的 Echo Request，不要在 l3_forward 里排队。"
   - "TTL 减 1 后必须把头部校验和清零再重算，最后改写源/目的 MAC。"
 build:
   image: gcc:13
@@ -36,7 +36,7 @@ assertions:
     wait: 25s
     match:
       exit_code: 0
-    hint: 第一包可能因为 ARP 未解析被丢掉，后面重传成功就算通。
+    hint: 第一包可能因为 ARP 未解析被丢掉；ping 会继续发新的 Echo Request，后续成功就算通。
   - name: 交换机给 h1 回了 SVI 的 ARP
     type: exec
     layer: data-plane

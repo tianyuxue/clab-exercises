@@ -132,6 +132,14 @@ bool l3_handle_frame(struct br_frame *f)
     if (svi == NULL || memcmp(f->dst, svi->mac, ETH_ALEN) != 0)
         return false;
 
+    /* No local IP stack in this exercise: a packet addressed to the SVI's
+     * own IP is consumed here instead of being routed. */
+    if (f->len >= 14 + sizeof(struct ipv4_hdr)) {
+        const struct ipv4_hdr *ip = (const struct ipv4_hdr *)(f->data + 14);
+        if (ntohl(ip->dst) == svi->ip)
+            return true;
+    }
+
     trace_event("l3_ingress", "l3-handle");
     trace_field_int("id", (long long)f->id);
     trace_field_int("vid", (long long)f->vid);
@@ -181,7 +189,7 @@ bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out)
     }
 
     arp_request(vid, ip);
-    return false; /* drop this frame; the host will retry after the reply */
+    return false; /* drop; the host's next Echo Request succeeds after the reply */
 }
 
 /* @step l3-forward */
