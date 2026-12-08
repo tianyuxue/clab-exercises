@@ -1,160 +1,339 @@
 version: 1
-
 video:
   minimap:
     width: 600
     opacity: 0.88
     border: true
     ports: focus
-    hide_during: [capture]
+    hide_during:
+    - capture
   topology:
     style: native
-
 scenes:
-  - id: l1-same-vlan
-    title: 同 VLAN 通信
-    caption: ""
-    hold: 32s
-    topology:
-      focus: [h1, sw, h2]
-      labels: ["h1:eth1", "h2:eth1"]
-    steps:
-      - command: select
-        node: h1
-      - command: open
-        target: node-actions
-      - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
-      - command: input
-        reveal: instant
-        text: "ip neigh flush all; ping -c 3 10.0.10.2\n"
-      - command: wait
-        text: "3 received"
-        timeout: 8s
+- id: l1-same-vlan
+  title: 同 VLAN 通信
+  caption: ''
+  hold: 15s
+  topology:
+    focus:
+    - h1
+    - sw
+    - h2
+    labels:
+    - h1:eth1
+    - h2:eth1
+  steps:
+  - command: select
+    node: h1
+  - command: open
+    target: node-actions
+  - command: choose
+    action: ssh
+  - command: wait
+    text: '#'
+    timeout: 15s
+  - command: tab
+    tab: 1
+  - command: select
+    node: sw
+    interface: eth2
+  - command: open
+    target: interface-actions
+  - command: choose
+    action: interface-capture
+  - command: choose
+    action: filter:arp
+  - command: tab
+    tab: 2
+  - command: session
+    node: h1
+  - command: sleep
+    duration: 6s
+  - command: clear_screen
+  - command: input
+    text: 'ip neigh flush all; ping -c 2 10.0.10.2
 
-  - id: l2-trunk
-    title: Trunk 承载两个 VLAN
-    caption: ""
-    hold: 35s
-    topology:
-      focus: [h4, sw, h1, h3]
-      labels: ["h4:eth1", "h1:eth1", "h3:eth1"]
-    steps:
-      - command: select
-        node: h4
-      - command: open
-        target: node-actions
-      - command: choose
-        action: ssh
-      - command: wait
-        text: "#"
-        timeout: 15s
-      - command: input
-        reveal: instant
-        text: "ip neigh flush all; ping -I eth1.10 -c 3 10.0.10.1\n"
-      - command: wait
-        text: "3 received"
-        timeout: 8s
-      - command: input
-        reveal: instant
-        text: "ping -I eth1.20 -c 3 10.0.20.1\n"
-      - command: wait
-        text: "3 received"
-        timeout: 8s
+      '
+  - command: wait
+    text: 2 received
+    timeout: 8s
+  - command: sleep
+    duration: 2s
+  - command: capture
+    action: pause
+  - command: tab
+    tab: 1
+  - command: sleep
+    duration: 6s
+  - command: capture
+    action: close
+  - command: tab
+    tab: 1
+  - command: select
+    node: sw
+    interface: eth2
+  - command: open
+    target: interface-actions
+  - command: choose
+    action: interface-capture
+  - command: choose
+    action: filter:icmp
+  - command: tab
+    tab: 2
+  - command: session
+    node: h1
+  - command: sleep
+    duration: 2s
+  - command: clear_screen
+  - command: input
+    text: 'ping -c 2 10.0.10.2
 
-  - id: l3-unknown-unicast
-    title: 未知单播探针
-    caption: ""
-    hold: 38s
-    topology:
-      focus: [h1, sw, h2, h4]
-      labels: ["h1:eth1", "sw:eth4"]
-    steps:
-      - command: tab
-        tab: 1
-      - command: select
-        node: sw
-        interface: eth4
-      - command: open
-        target: interface-actions
-      - command: choose
-        action: interface-capture
-      - command: choose
-        action: "filter:"
-      - command: session
-        node: h1
-      - command: input
-        reveal: instant
-        text: "ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99 nud permanent dev eth1; ping -c 1 -W 1 10.0.10.99\n"
-      - command: wait
-        text: "100% packet loss"
-        timeout: 5s
-      - command: tab
-        tab: 1
-      - command: capture
-        action: pause
+      '
+  - command: wait
+    text: 2 received
+    timeout: 8s
+  - command: sleep
+    duration: 2s
+  - command: capture
+    action: pause
+  - command: tab
+    tab: 1
+- id: l2-trunk
+  title: Trunk 承载两个 VLAN
+  caption: ''
+  hold: 27s
+  topology:
+    focus:
+    - h4
+    - sw
+    - h1
+    - h3
+    labels:
+    - h4:eth1
+    - h1:eth1
+    - h3:eth1
+  steps:
+  - command: capture
+    action: close
+  - command: select
+    node: h4
+  - command: open
+    target: node-actions
+  - command: choose
+    action: ssh
+  - command: wait
+    text: '#'
+    timeout: 15s
+  - command: tab
+    tab: 1
+  - command: select
+    node: sw
+    interface: eth4
+  - command: open
+    target: interface-actions
+  - command: choose
+    action: interface-capture
+  - command: choose
+    action: filter:arp
+  - command: tab
+    tab: 2
+  - command: session
+    node: h4
+  - command: sleep
+    duration: 8s
+  - command: clear_screen
+  - command: input
+    text: 'ip neigh flush all; ping -I eth1.10 -c 3 10.0.10.1
 
-  - id: l4-known-unicast
-    title: 已知单播不再泛洪
-    caption: ""
-    hold: 18s
-    topology:
-      focus: [h1, sw, h2, h4]
-      labels: ["h1:eth1", "h2:eth1", "sw:eth4"]
-    steps:
-      - command: capture
-        action: close
-      - command: tab
-        tab: 1
-      - command: select
-        node: sw
-        interface: eth4
-      - command: open
-        target: interface-actions
-      - command: choose
-        action: interface-capture
-      - command: choose
-        action: "filter:"
-      - command: session
-        node: h1
-      - command: input
-        reveal: instant
-        text: "ping -c 3 10.0.10.2\n"
-      - command: wait
-        text: "3 received"
-        timeout: 8s
-      - command: tab
-        tab: 1
-      - command: capture
-        action: pause
+      '
+  - command: wait
+    text: 3 received
+    timeout: 8s
+  - command: sleep
+    duration: 2s
+  - command: input
+    text: 'ping -I eth1.20 -c 3 10.0.20.1
 
-  - id: l5-no-gateway
-    title: 跨 VLAN 失败在网关 ARP
-    caption: ""
-    hold: 65s
-    topology:
-      focus: [h1, sw, h3]
-      labels: ["h1:eth1", "h3:eth1"]
-    steps:
-      - command: capture
-        action: close
-      - command: session
-        node: h1
-      - command: input
-        reveal: instant
-        text: "ip route\n"
-      - command: wait
-        text: "10.0.20.0/24"
-        timeout: 5s
-      - command: input
-        reveal: instant
-        text: "ip neigh flush all; ping -c 1 -W 1 10.0.20.1\n"
-      - command: wait
-        text: "100% packet loss"
-        timeout: 5s
-      - command: input
-        reveal: instant
-        text: "ip neigh show 10.0.10.254\n"
+      '
+  - command: wait
+    text: 3 received
+    timeout: 8s
+  - command: sleep
+    duration: 1s
+  - command: capture
+    action: pause
+  - command: tab
+    tab: 1
+- id: l3-unknown-unicast
+  title: 未知单播探针
+  caption: ''
+  hold: 28s
+  topology:
+    focus:
+    - h1
+    - sw
+    - h2
+    - h4
+    labels:
+    - h1:eth1
+    - sw:eth4
+  steps:
+  - command: capture
+    action: close
+  - command: select
+    node: h1
+  - command: open
+    target: node-actions
+  - command: choose
+    action: ssh
+  - command: wait
+    text: '#'
+    timeout: 15s
+  - command: tab
+    tab: 1
+  - command: select
+    node: sw
+    interface: eth4
+  - command: open
+    target: interface-actions
+  - command: choose
+    action: interface-capture
+  - command: choose
+    action: 'filter:'
+  - command: tab
+    tab: 2
+  - command: session
+    node: h1
+  - command: sleep
+    duration: 6s
+  - command: clear_screen
+  - command: input
+    text: 'ip neigh flush all; ip neigh replace 10.0.10.99 lladdr 02:00:00:00:10:99
+      nud permanent dev eth1
+
+      '
+  - command: sleep
+    duration: 8s
+  - command: input
+    text: 'ping -c 2 -W 1 10.0.10.99
+
+      '
+  - command: wait
+    text: 100% packet loss
+    timeout: 5s
+  - command: sleep
+    duration: 1s
+  - command: capture
+    action: pause
+  - command: tab
+    tab: 1
+- id: l4-known-unicast
+  title: 已知单播不再泛洪
+  caption: ''
+  hold: 13s
+  topology:
+    focus:
+    - h1
+    - sw
+    - h2
+    - h4
+    labels:
+    - h1:eth1
+    - h2:eth1
+    - sw:eth4
+  steps:
+  - command: capture
+    action: close
+  - command: select
+    node: h1
+  - command: open
+    target: node-actions
+  - command: choose
+    action: ssh
+  - command: wait
+    text: '#'
+    timeout: 15s
+  - command: clear_screen
+  - command: input
+    text: 'ping -c 1 10.0.10.2 >/dev/null 2>&1
+
+      '
+  - command: sleep
+    duration: 2s
+  - command: tab
+    tab: 1
+  - command: select
+    node: sw
+    interface: eth4
+  - command: open
+    target: interface-actions
+  - command: choose
+    action: interface-capture
+  - command: choose
+    action: 'filter:'
+  - command: tab
+    tab: 2
+  - command: session
+    node: h1
+  - command: sleep
+    duration: 4s
+  - command: clear_screen
+  - command: input
+    text: 'ping -c 3 10.0.10.2
+
+      '
+  - command: wait
+    text: 3 received
+    timeout: 8s
+  - command: sleep
+    duration: 1s
+  - command: capture
+    action: pause
+  - command: tab
+    tab: 1
+- id: l5-no-gateway
+  title: 跨 VLAN 失败在网关 ARP
+  caption: ''
+  hold: 48s
+  topology:
+    focus:
+    - h1
+    - sw
+    - h3
+    labels:
+    - h1:eth1
+    - h3:eth1
+  steps:
+  - command: capture
+    action: close
+  - command: select
+    node: h1
+  - command: open
+    target: node-actions
+  - command: choose
+    action: ssh
+  - command: wait
+    text: '#'
+    timeout: 15s
+  - command: clear_screen
+  - command: input
+    text: 'ip neigh flush all; ping -c 1 -W 1 10.0.20.1
+
+      '
+  - command: wait
+    text: 100% packet loss
+    timeout: 5s
+  - command: sleep
+    duration: 10s
+  - command: input
+    text: 'ip route
+
+      '
+  - command: sleep
+    duration: 9s
+  - command: input
+    text: 'ip neigh show 10.0.10.254
+
+      '
+  - command: sleep
+    duration: 5s
