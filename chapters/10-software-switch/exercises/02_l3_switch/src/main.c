@@ -1,5 +1,5 @@
 #include "br_private.h"
-#include "br_l3.h"
+#include "l3.h"
 #include "trace.h"
 
 #include <arpa/inet.h>
@@ -41,16 +41,15 @@ struct br_port br_ports[BR_MAX_PORTS] = {
 int br_nports = 4;
 
 const struct svi br_svis[] = {
-    { .vid = 10, .ip = 0x0a000afe, .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x10} },
-    { .vid = 20, .ip = 0x0a0014fe, .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x20} },
+    { .vid = 10, .ip = 0x0a000afe, .mask = 0xffffff00,
+      .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x10} },
+    { .vid = 20, .ip = 0x0a0014fe, .mask = 0xffffff00,
+      .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x20} },
 };
 const int br_nsvis = 2;
 
-const struct route br_routes[] = {
-    { .network = 0x0a000a00, .mask = 0xffffff00, .vid = 10, .used = 1 },
-    { .network = 0x0a001400, .mask = 0xffffff00, .vid = 20, .used = 1 },
-};
-const int br_nroutes = 2;
+struct route br_routes[BR_MAX_ROUTES];
+int br_nroutes;
 
 struct neighbor br_neighbors[BR_MAX_NEIGH];
 
@@ -98,7 +97,7 @@ bool port_vlan_tagged(const struct br_port *p, uint16_t vid)
     return false;
 }
 
-void br_fdb_age(void)
+void l2_fdb_age(void)
 {
     uint64_t now = now_ms();
     int i;
@@ -289,7 +288,7 @@ static ssize_t recv_packet(struct br_port *p, uint8_t *buf, size_t cap)
     return got;
 }
 
-void br_forward(struct br_port *to, struct br_frame *f)
+void l2_forward_port(struct br_port *to, struct br_frame *f)
 {
     if (to == NULL || f == NULL)
         return;
@@ -302,10 +301,10 @@ void br_forward(struct br_port *to, struct br_frame *f)
     trace_field_int("vid", (long long)f->vid);
     trace_commit();
 
-    br_egress(f, to);
+    l2_egress(f, to);
 }
 
-void br_egress(struct br_frame *f, struct br_port *out)
+void l2_egress(struct br_frame *f, struct br_port *out)
 {
     if (f == NULL || out == NULL)
         return;
@@ -324,7 +323,7 @@ void br_egress(struct br_frame *f, struct br_port *out)
     port_send(out, f->data, f->len, f->vid, f->id);
 }
 
-const struct svi *svi_for_vid(uint16_t vid)
+const struct svi *l3_svi_for_vid(uint16_t vid)
 {
     int i;
 
@@ -335,18 +334,7 @@ const struct svi *svi_for_vid(uint16_t vid)
     return NULL;
 }
 
-const struct svi *svi_for_ip(uint32_t ip)
-{
-    int i;
-
-    for (i = 0; i < br_nsvis; i++) {
-        if (br_svis[i].ip == ip)
-            return &br_svis[i];
-    }
-    return NULL;
-}
-
-void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
+void l3_neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
 {
     int free_slot = -1;
     int i;
@@ -368,7 +356,7 @@ void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
     memcpy(br_neighbors[free_slot].mac, mac, ETH_ALEN);
 }
 
-const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip)
+const uint8_t *l3_neighbor_lookup(uint16_t vid, uint32_t ip)
 {
     int i;
 
@@ -380,28 +368,28 @@ const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip)
     return NULL;
 }
 
-void br_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
+void l2_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
                   size_t len)
 {
     if (p != NULL)
         port_send(p, data, len, vid, br_next_id());
 }
 
-void br_send_vlan(uint16_t vid, const uint8_t *data, size_t len)
+void l2_send_vlan(uint16_t vid, const uint8_t *data, size_t len)
 {
     int i;
 
     for (i = 0; i < br_nports; i++) {
         if (port_in_vlan(&br_ports[i], vid))
-            br_send_port(&br_ports[i], vid, data, len);
+            l2_send_port(&br_ports[i], vid, data, len);
     }
 }
 
-void br_emit(uint16_t vid, const uint8_t *data, size_t len,
+void l2_emit(uint16_t vid, const uint8_t *data, size_t len,
              const uint8_t *dst_mac)
 {
     uint32_t id = br_next_id();
-    struct br_port *out = br_fdb_find(id, dst_mac, vid);
+    struct br_port *out = l2_fdb_lookup(id, dst_mac, vid);
     struct br_frame f = {
         .data = (uint8_t *)data,
         .len = len,
@@ -410,13 +398,13 @@ void br_emit(uint16_t vid, const uint8_t *data, size_t len,
     };
 
     if (out != NULL)
-        br_egress(&f, out);
+        l2_egress(&f, out);
     else
-        br_send_vlan(vid, data, len);
+        l2_send_vlan(vid, data, len);
 }
 
-/* @view br_ingress_parse */
-bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
+/* @view l2_ingress_parse */
+bool l2_ingress(struct br_port *in, uint8_t *frame, size_t len,
                 struct br_frame *f)
 {
     uint16_t vid;
@@ -454,7 +442,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
         return false;
     }
 
-/* @view br_ingress_vlan */
+/* @view l2_ingress_vlan */
     /*
      * Admission rules, matching Linux bridge VLAN filtering:
      * - tagged frame: its VID must be a member of the ingress port;
@@ -543,6 +531,8 @@ int main(int argc, char **argv)
     if (trace_path != NULL)
         trace_open(trace_path);
 
+    l3_init();
+
     setvbuf(stderr, NULL, _IONBF, 0);
 
     for (i = 0; i < br_nports; i++) {
@@ -563,7 +553,7 @@ int main(int argc, char **argv)
     for (;;) {
         int n;
 
-        br_fdb_age();
+        l2_fdb_age();
         n = poll(pfds, (nfds_t)br_nports, 1000);
 
         if (n < 0) {
@@ -586,10 +576,10 @@ int main(int argc, char **argv)
             if (got > 0) {
                 struct br_frame f;
 
-                if (br_ingress(&br_ports[i], buf, (size_t)got, &f)) {
-                    br_fdb_update(f.id, f.in, f.src, f.vid);
-                    if (!l3_handle_frame(&f))
-                        br_handle_frame_finish(&f);
+                if (l2_ingress(&br_ports[i], buf, (size_t)got, &f)) {
+                    l2_learn(f.id, f.in, f.src, f.vid);
+                    if (!switch_dispatch(&f))
+                        l2_forward(&f);
                 }
             }
         }

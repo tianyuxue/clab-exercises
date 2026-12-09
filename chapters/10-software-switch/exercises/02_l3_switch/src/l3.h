@@ -1,5 +1,5 @@
-#ifndef BR_L3_H
-#define BR_L3_H
+#ifndef L3_H
+#define L3_H
 
 #include "br_private.h"
 
@@ -33,48 +33,57 @@ struct arp_hdr {
     uint32_t tpa;
 } __attribute__((packed));
 
+/* @view svi */
 struct svi {
     uint16_t vid;
     uint32_t ip;
+    uint32_t mask;
     uint8_t mac[ETH_ALEN];
 };
+/* @endview */
 
+/* @view neighbor */
 struct neighbor {
     uint16_t vid;
     uint32_t ip;
     uint8_t mac[ETH_ALEN];
     int used;
 };
+/* @endview */
 
+/* @view route */
 struct route {
     uint32_t network;
     uint32_t mask;
     uint16_t vid;
     int used;
 };
+/* @endview */
 
 extern const struct svi br_svis[];
 extern const int br_nsvis;
-extern const struct route br_routes[];
-extern const int br_nroutes;
+extern struct route br_routes[BR_MAX_ROUTES];
+extern int br_nroutes;
 extern struct neighbor br_neighbors[BR_MAX_NEIGH];
 
-const struct svi *svi_for_vid(uint16_t vid);
-const struct svi *svi_for_ip(uint32_t ip);
-void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac);
-const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip);
+void l3_init(void);
 
-void br_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
+const struct svi *l3_svi_for_vid(uint16_t vid);
+void l3_neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac);
+const uint8_t *l3_neighbor_lookup(uint16_t vid, uint32_t ip);
+
+void l2_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
                   size_t len);
-void br_send_vlan(uint16_t vid, const uint8_t *data, size_t len);
-void br_emit(uint16_t vid, const uint8_t *data, size_t len,
+void l2_send_vlan(uint16_t vid, const uint8_t *data, size_t len);
+void l2_emit(uint16_t vid, const uint8_t *data, size_t len,
              const uint8_t *dst_mac);
 
+bool switch_dispatch(struct br_frame *f);
 bool l3_handle_frame(struct br_frame *f);
 void l3_forward(struct br_frame *f);
 bool arp_handle(struct br_frame *f);
 bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out);
-const struct route *route_lookup(uint32_t dst);
-uint16_t ipv4_checksum(const struct ipv4_hdr *hdr);
+const struct route *l3_route_lookup(uint32_t dst);
+uint16_t l3_checksum(const struct ipv4_hdr *hdr);
 
-#endif /* BR_L3_H */
+#endif /* L3_H */

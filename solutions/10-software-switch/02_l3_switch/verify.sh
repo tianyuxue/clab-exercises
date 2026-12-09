@@ -60,18 +60,18 @@ if [[ "$mode" == "lint" ]]; then
 fi
 
 backup=$(mktemp -d)
-cp "$ex/src/br_l3.c" "$backup/br_l3.c"
+cp "$ex/src/l3.c" "$backup/l3.c"
 
 restore() {
     if [[ "$keep" -eq 0 ]]; then
-        cp "$backup/br_l3.c" "$ex/src/br_l3.c"
+        cp "$backup/l3.c" "$ex/src/l3.c"
     fi
     rm -rf "$backup"
 }
 trap restore EXIT
 
 overlay() {
-    cp "$here/src/br_l3.c" "$ex/src/br_l3.c"
+    cp "$here/src/l3.c" "$ex/src/l3.c"
 }
 
 if [[ "$mode" == "negative" ]]; then

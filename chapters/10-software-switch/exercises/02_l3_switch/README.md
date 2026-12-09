@@ -14,25 +14,26 @@ h1 先把帧发给 VLAN10 的 SVI；交换机查路由、解析 h3 的 MAC、减
 
 ## 只改一个文件
 
-`src/br_l3.c` 里五个 TODO：
+`src/l3.c` 里五个 TODO：
 
 | 函数 | 做什么 |
 |---|---|
 | `arp_handle()` | 学发送者；问本机 SVI 时回 ARP Reply；给 SVI 的 Reply 消费掉 |
-| `route_lookup()` | 在直连路由表里做最长前缀匹配 |
+| `l3_route_lookup()` | 在直连路由表里做最长前缀匹配 |
 | `arp_resolve()` | 查邻居表；没有就发 ARP 请求并返回失败 |
-| `ipv4_checksum()` | RFC 1071 反码和 |
+| `l3_checksum()` | RFC 1071 反码和 |
 | `l3_forward()` | 查路由、TTL-1、重算校验和、改写 MAC、发出 |
 
-`src/br_fdb.c` 和 `src/br_forward.c` 是第一题的完整实现，作为框架提供。`src/main.c`
-里有 SVI 表、路由表、邻居表、`br_send_vlan()` 和 `br_emit()`。
+这一期把二层函数统一成 `l2_` 前缀（`l2_ingress`、`l2_learn`、`l2_forward` 等），行为不变，只让模块职责更清楚；`src/br_fdb.c` 和 `src/br_forward.c` 是改名后的第一题实现，作为框架提供。源 MAC 学习现在由 `src/main.c` 在分流前统一调用 `l2_learn()`，二层转发只负责查表和泛洪。`src/main.c`
+里有 SVI 表、邻居表、`l2_send_vlan()`、`l2_emit()`，以及从 SVI 推导直连路由的 `l3_init()`。
 
 ## 数据路径
 
 ```text
-收到帧 → VLAN 准入 → 学源 MAC
-  ├─ 目的 MAC 是 SVI：l3_forward
-  └─ 其它：二层转发
+收到帧 → l2_ingress → l2_learn → switch_dispatch
+  ├─ ARP → arp_handle
+  ├─ IPv4 且目的 MAC 是 SVI → l3_handle_frame → l3_forward
+  └─ 其它 → l2_forward（二层转发）
 ```
 
 本期不实现本机 IP 协议栈：目的 IP 等于 SVI 地址的报文会被直接丢弃，不参与转发。
@@ -50,7 +51,7 @@ ARP 广播是特别的：它既要在 VLAN 内泛洪，也要交给 `arp_handle(
 - ARP 未解析时不丢包：帧会带着全 0 的目的 MAC 被发出去。
 - 改了 TTL 不重算校验和：主机会丢掉这个包，ping 看起来像随机失败。
 - 源 MAC 不改：h3 会把回包发给 h1 的 MAC，而不是交换机的 SVI。
-- `route_lookup` 不选最长前缀：现在只有两条 /24，暂时看不出问题，但写法要对。
+- `l3_route_lookup` 不选最长前缀：现在只有两条 /24，暂时看不出问题，但写法要对。
 
 ## 验证
 

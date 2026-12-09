@@ -30,9 +30,9 @@ static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
  * Existing entry: refresh its port and last_seen_ms (MAC move).
  * Table full: evict the oldest entry.
  * Returns 1 when a new entry was inserted, 0 when an entry was refreshed.
- * See net/bridge/br_fdb.c:br_fdb_update().
+ * Linux: br_fdb_update() in net/bridge/br_fdb.c.
  */
-int br_fdb_update(uint32_t id, struct br_port *p, const uint8_t *mac,
+int l2_learn(uint32_t id, struct br_port *p, const uint8_t *mac,
                   uint16_t vid)
 {
     uint64_t now = now_ms();
@@ -91,7 +91,7 @@ out:
  * Return the port learned for exactly (mac, vid), or NULL if unknown.
  * See net/bridge/br_fdb.c:br_fdb_find_rcu().
  */
-struct br_port *br_fdb_find(uint32_t id, const uint8_t *mac, uint16_t vid)
+struct br_port *l2_fdb_lookup(uint32_t id, const uint8_t *mac, uint16_t vid)
 {
     struct br_port *out = NULL;
     char text[18];

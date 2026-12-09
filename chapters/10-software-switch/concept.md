@@ -39,4 +39,4 @@
 
 ## 实验
 
-第一题只改 `src/br_fdb.c` 和 `src/br_forward.c`；第二题只改 `src/br_l3.c`。收发包、802.1Q 解析/插入、端口配置和 trace 都在框架里。
+第一题只改 `src/br_fdb.c` 和 `src/br_forward.c`；第二题只改 `src/l3.c`。收发包、802.1Q 解析/插入、端口配置和 trace 都在框架里。

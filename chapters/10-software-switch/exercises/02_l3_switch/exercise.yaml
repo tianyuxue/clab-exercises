@@ -1,6 +1,6 @@
 id: 02_l3_switch
 title: 给交换机加上三层转发
-brief: "在同一个程序上实现 SVI、ARP Responder/Resolver、直连路由和二层头重写，让 h1 能跨 VLAN ping 通 h3；只改 src/br_l3.c。"
+brief: "在同一个程序上实现 SVI、ARP Responder/Resolver、直连路由和二层头重写，让 h1 能跨 VLAN ping 通 h3；只改 src/l3.c。"
 type: code-implement
 difficulty: 5
 timeout: 150s
@@ -21,10 +21,10 @@ run:
   start: |
     sh -c 'killall l3-switch 2>/dev/null || true; killall tcpdump 2>/dev/null || true; ip link del br0 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; rm -f /tmp/eth1.pcap /tmp/eth3.pcap /tmp/trace.jsonl /tmp/icmp-before; setsid tcpdump -U -i eth1 -w /tmp/eth1.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; nohup /root/l3-switch --trace /tmp/trace.jsonl >/tmp/l3-switch.log 2>&1 & echo $! > /tmp/l3-switch.pid'
 assertions:
-  - name: br_l3.c 已实现
+  - name: l3.c 已实现
     type: file
     layer: control-plane
-    source: src/br_l3.c
+    source: src/l3.c
     not_contains: "I AM NOT DONE"
     hint: 五个函数写好后删掉 "// I AM NOT DONE" 这一行。
   - name: h1 能跨 VLAN ping 通 h3

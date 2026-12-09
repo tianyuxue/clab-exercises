@@ -1,35 +1,31 @@
 #include "br_private.h"
 
 /*
- * Implement the forwarding decision.
- * 1) learn the source on the ingress port;
- * 2) broadcast/multicast destination -> br_flood();
- * 3) known unicast -> br_forward(dst_port);
- * 4) unknown unicast -> br_flood().
+ * The L3 path calls this only after l2_learn() has run once in the main loop.
+ * 1) broadcast/multicast destination -> l2_flood();
+ * 2) known unicast -> l2_forward_port(dst_port);
+ * 3) unknown unicast -> l2_flood().
  * Never send the frame back out of its ingress port.
- * See net/bridge/br_input.c:br_handle_frame_finish().
+ * Linux: br_handle_frame_finish().
  */
-/* @view br_handle_frame_finish */
-void br_handle_frame_finish(struct br_frame *f)
+/* @view l2_forward */
+void l2_forward(struct br_frame *f)
 {
     struct br_port *to;
 
     if (f == NULL || f->in == NULL)
         return;
 
-    /* @step fdb-update */
-    br_fdb_update(f->id, f->in, f->src, f->vid);
-
     if (f->dst[0] & 0x01) {
         /* @step flood */
-        br_flood(f, f->vid);
+        l2_flood(f, f->vid);
         return;
     }
 
     /* @step fdb-lookup */
-    to = br_fdb_find(f->id, f->dst, f->vid);
+    to = l2_fdb_lookup(f->id, f->dst, f->vid);
     if (to == NULL) {
-        br_flood(f, f->vid);
+        l2_flood(f, f->vid);
         return;
     }
 
@@ -37,18 +33,19 @@ void br_handle_frame_finish(struct br_frame *f)
     if (to == f->in)
         return;
 
-    /* @step br-forward */
-    br_forward(to, f);
+    /* @step forward-port */
+    l2_forward_port(to, f);
 }
 /* @endview */
 
 /*
  * Flood to every port in this frame's VLAN except the ingress port.
  * port_in_vlan(p, vid) tells you membership; skipping it leaks traffic into
- * other VLANs. br_forward() intentionally does not check membership for you.
- * See net/bridge/br_forward.c:br_flood().
+ * other VLANs. l2_forward_port() intentionally does not check membership for you.
+ * Linux: br_flood() in net/bridge/br_forward.c.
  */
-void br_flood(struct br_frame *f, uint16_t vid)
+/* @view l2_flood */
+void l2_flood(struct br_frame *f, uint16_t vid)
 {
     int i;
 
@@ -62,6 +59,7 @@ void br_flood(struct br_frame *f, uint16_t vid)
             continue;
         if (!port_in_vlan(p, vid))
             continue;
-        br_forward(p, f);
+        l2_forward_port(p, f);
     }
 }
+/* @endview */
