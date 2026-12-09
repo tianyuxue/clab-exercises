@@ -153,7 +153,7 @@ static bool __attribute__((unused)) spa_on_link(uint16_t vid, uint32_t ip)
  * TODO: handle one ARP frame.
  * - Learn the sender only when spa is non-zero and spa_on_link(f->vid, spa)
  *   says it belongs to the VLAN's SVI prefix.
- *   l3_neighbor_update(f->vid, spa, req->sha).
+ *   neighbor_update(f->vid, spa, req->sha).
  * - Request (op 1) for this VLAN's SVI IP: call arp_reply(), then return false
  *   so the request is still flooded inside the VLAN.
  * - Reply (op 2) addressed to the SVI MAC: return true, it is consumed.
@@ -180,7 +180,7 @@ const struct route *l3_route_lookup(uint32_t dst)
 
 /*
  * TODO: resolve `ip` in one VLAN.
- * - l3_neighbor_lookup(vid, ip): hit -> copy the MAC into mac_out, return true.
+ * - neighbor_lookup(vid, ip): hit -> copy the MAC into mac_out, return true.
  * - miss -> call arp_request(vid, ip) and return false; the frame is dropped.
  *   The host's next Echo Request succeeds after the ARP reply.
  */

@@ -64,13 +64,13 @@ extern const struct svi br_svis[];
 extern const int br_nsvis;
 extern struct route br_routes[BR_MAX_ROUTES];
 extern int br_nroutes;
-extern struct neighbor br_neighbors[BR_MAX_NEIGH];
+extern struct neighbor neighbor_table[BR_MAX_NEIGH];
 
 void l3_init(void);
 
 const struct svi *l3_svi_for_vid(uint16_t vid);
-void l3_neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac);
-const uint8_t *l3_neighbor_lookup(uint16_t vid, uint32_t ip);
+void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac);
+const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip);
 
 void l2_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
                   size_t len);

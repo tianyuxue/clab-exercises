@@ -51,7 +51,7 @@ const int br_nsvis = 2;
 struct route br_routes[BR_MAX_ROUTES];
 int br_nroutes;
 
-struct neighbor br_neighbors[BR_MAX_NEIGH];
+struct neighbor neighbor_table[BR_MAX_NEIGH];
 
 static uint32_t next_frame_id;
 
@@ -334,36 +334,36 @@ const struct svi *l3_svi_for_vid(uint16_t vid)
     return NULL;
 }
 
-void l3_neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
+void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
 {
     int free_slot = -1;
     int i;
 
     for (i = 0; i < BR_MAX_NEIGH; i++) {
-        if (br_neighbors[i].used && br_neighbors[i].vid == vid &&
-            br_neighbors[i].ip == ip) {
-            memcpy(br_neighbors[i].mac, mac, ETH_ALEN);
+        if (neighbor_table[i].used && neighbor_table[i].vid == vid &&
+            neighbor_table[i].ip == ip) {
+            memcpy(neighbor_table[i].mac, mac, ETH_ALEN);
             return;
         }
-        if (!br_neighbors[i].used && free_slot < 0)
+        if (!neighbor_table[i].used && free_slot < 0)
             free_slot = i;
     }
     if (free_slot < 0)
         free_slot = 0;
-    br_neighbors[free_slot].used = 1;
-    br_neighbors[free_slot].vid = vid;
-    br_neighbors[free_slot].ip = ip;
-    memcpy(br_neighbors[free_slot].mac, mac, ETH_ALEN);
+    neighbor_table[free_slot].used = 1;
+    neighbor_table[free_slot].vid = vid;
+    neighbor_table[free_slot].ip = ip;
+    memcpy(neighbor_table[free_slot].mac, mac, ETH_ALEN);
 }
 
-const uint8_t *l3_neighbor_lookup(uint16_t vid, uint32_t ip)
+const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip)
 {
     int i;
 
     for (i = 0; i < BR_MAX_NEIGH; i++) {
-        if (br_neighbors[i].used && br_neighbors[i].vid == vid &&
-            br_neighbors[i].ip == ip)
-            return br_neighbors[i].mac;
+        if (neighbor_table[i].used && neighbor_table[i].vid == vid &&
+            neighbor_table[i].ip == ip)
+            return neighbor_table[i].mac;
     }
     return NULL;
 }

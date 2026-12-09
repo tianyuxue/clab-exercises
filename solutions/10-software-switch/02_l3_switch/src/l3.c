@@ -124,7 +124,7 @@ bool arp_handle(struct br_frame *f)
 
     /* @step arp-learn */
     if (spa != 0 && spa_on_link(f->vid, spa))
-        l3_neighbor_update(f->vid, spa, req->sha);
+        neighbor_update(f->vid, spa, req->sha);
 
     /* @step arp-reply */
     if (op == 1 && svi != NULL && tpa == svi->ip) {
@@ -234,7 +234,7 @@ const struct route *l3_route_lookup(uint32_t dst)
 /* @view arp_resolve */
 bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out)
 {
-    const uint8_t *mac = l3_neighbor_lookup(vid, ip);
+    const uint8_t *mac = neighbor_lookup(vid, ip);
 
     trace_event("arp_resolve", "arp-handle");
     trace_field_int("vid", (long long)vid);
