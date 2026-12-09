@@ -40,12 +40,14 @@ struct br_port br_ports[BR_MAX_PORTS] = {
 
 int br_nports = 4;
 
+/* @view br_svis */
 const struct svi br_svis[] = {
     { .vid = 10, .ip = 0x0a000afe, .mask = 0xffffff00,
       .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x10} },
     { .vid = 20, .ip = 0x0a0014fe, .mask = 0xffffff00,
       .mac = {0x02, 0x00, 0x00, 0x00, 0xfe, 0x20} },
 };
+/* @endview */
 const int br_nsvis = 2;
 
 struct route br_routes[BR_MAX_ROUTES];
@@ -323,6 +325,7 @@ void l2_egress(struct br_frame *f, struct br_port *out)
     port_send(out, f->data, f->len, f->vid, f->id);
 }
 
+/* @view svi_lookup */
 const struct svi *l3_svi_for_vid(uint16_t vid)
 {
     int i;
@@ -333,6 +336,7 @@ const struct svi *l3_svi_for_vid(uint16_t vid)
     }
     return NULL;
 }
+/* @endview */
 
 void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
 {
