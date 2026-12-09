@@ -580,11 +580,13 @@ int main(int argc, char **argv)
             if (got > 0) {
                 struct br_frame f;
 
+                /* @view l2_pipeline */
                 if (l2_ingress(&br_ports[i], buf, (size_t)got, &f)) {
                     l2_learn(f.id, f.in, f.src, f.vid);
                     if (!switch_dispatch(&f))
                         l2_forward(&f);
                 }
+                /* @endview */
             }
         }
     }
