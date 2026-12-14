@@ -30,10 +30,12 @@ static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
  * Existing entry: refresh its port and last_seen_ms (MAC move).
  * Table full: evict the oldest entry.
  * Returns 1 when a new entry was inserted, 0 when an entry was refreshed.
+ * frame_id only correlates trace events of one frame; the FDB logic itself
+ * does not need it.
  * Linux: br_fdb_update() in net/bridge/br_fdb.c.
  */
-int l2_learn(uint32_t id, struct br_port *p, const uint8_t *mac,
-                  uint16_t vid)
+int l2_learn(uint32_t frame_id, struct br_port *p, const uint8_t *mac,
+             uint16_t vid)
 {
     uint64_t now = now_ms();
     int free_slot = -1;
@@ -77,7 +79,7 @@ int l2_learn(uint32_t id, struct br_port *p, const uint8_t *mac,
 out:
     fmt_mac(text, sizeof(text), mac);
     trace_event("fdb_learn", "fdb-update");
-    trace_field_int("id", (long long)id);
+    trace_field_int("id", (long long)frame_id);
     trace_field_str("mac", text);
     trace_field_int("vid", (long long)vid);
     trace_field_str("port", p->name);
@@ -89,9 +91,12 @@ out:
 /*
  * Look up a destination MAC in one VLAN.
  * Return the port learned for exactly (mac, vid), or NULL if unknown.
+ * frame_id only correlates trace events of one frame; the lookup itself does
+ * not need it.
  * See net/bridge/br_fdb.c:br_fdb_find_rcu().
  */
-struct br_port *l2_fdb_lookup(uint32_t id, const uint8_t *mac, uint16_t vid)
+struct br_port *l2_fdb_lookup(uint32_t frame_id, const uint8_t *mac,
+                              uint16_t vid)
 {
     struct br_port *out = NULL;
     char text[18];
@@ -110,7 +115,7 @@ struct br_port *l2_fdb_lookup(uint32_t id, const uint8_t *mac, uint16_t vid)
 
     fmt_mac(text, sizeof(text), mac);
     trace_event("fdb_lookup", "fdb-lookup");
-    trace_field_int("id", (long long)id);
+    trace_field_int("id", (long long)frame_id);
     trace_field_str("mac", text);
     trace_field_int("vid", (long long)vid);
     trace_field_bool("hit", out != NULL);

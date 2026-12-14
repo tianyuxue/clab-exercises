@@ -85,9 +85,10 @@ bool port_in_vlan(const struct br_port *p, uint16_t vid);
 bool port_vlan_tagged(const struct br_port *p, uint16_t vid);
 uint64_t now_ms(void);
 
-int l2_learn(uint32_t id, struct br_port *p, const uint8_t *mac,
-                  uint16_t vid);
-struct br_port *l2_fdb_lookup(uint32_t id, const uint8_t *mac, uint16_t vid);
+int l2_learn(uint32_t frame_id, struct br_port *p, const uint8_t *mac,
+             uint16_t vid);
+struct br_port *l2_fdb_lookup(uint32_t frame_id, const uint8_t *mac,
+                              uint16_t vid);
 void l2_forward(struct br_frame *f);
 void l2_flood(struct br_frame *f, uint16_t vid);
 
