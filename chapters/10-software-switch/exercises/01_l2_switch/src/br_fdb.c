@@ -12,13 +12,13 @@ struct fdb_entry br_fdb[BR_FDB_SIZE];
  * Table full: evict the oldest entry.
  * Reject multicast and all-zero source MACs (not valid host addresses).
  * Return 1 when a new entry was inserted, 0 when an entry was refreshed.
- * frame_id only correlates trace events of one frame; the FDB logic does not
- * need it (the skeleton leaves it as (void)frame_id).
+ * trace_id only correlates trace events of one packet; the FDB logic does not
+ * need it (the skeleton leaves it as (void)trace_id).
  * See net/bridge/br_fdb.c:br_fdb_update().
  */
-int br_fdb_update(uint32_t frame_id, struct br_port *p, const uint8_t *mac,
+int br_fdb_update(uint32_t trace_id, struct br_port *p, const uint8_t *mac,
                   uint16_t vid) {
-  (void)frame_id;
+  (void)trace_id;
   (void)p;
   (void)mac;
   (void)vid;
@@ -30,13 +30,13 @@ static int mac_equal() { return 0; }
 /*
  * TODO: look up a destination MAC in one VLAN.
  * Return the port learned for exactly (mac, vid), or NULL if unknown.
- * frame_id only correlates trace events of one frame; the lookup itself does
+ * trace_id only correlates trace events of one packet; the lookup itself does
  * not need it.
  * See net/bridge/br_fdb.c:br_fdb_find_rcu().
  */
-struct br_port *br_fdb_find(uint32_t frame_id, const uint8_t *mac,
+struct br_port *br_fdb_find(uint32_t trace_id, const uint8_t *mac,
                             uint16_t vid) {
-  (void)frame_id;
+  (void)trace_id;
   (void)mac;
   (void)vid;
   return NULL;

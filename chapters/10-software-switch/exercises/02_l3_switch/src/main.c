@@ -55,11 +55,11 @@ int br_nroutes;
 
 struct neighbor neighbor_table[BR_MAX_NEIGH];
 
-static uint32_t next_frame_id;
+static uint32_t next_trace_id;
 
 static uint32_t br_next_id(void)
 {
-    return ++next_frame_id;
+    return ++next_trace_id;
 }
 
 static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
@@ -420,7 +420,7 @@ bool l2_ingress(struct br_port *in, uint8_t *frame, size_t len,
     if (len < ETH_HLEN)
         return false;
 
-    id = ++next_frame_id;
+    id = ++next_trace_id;
     /* @step receive */
     tagged = frame[12] == 0x81 && frame[13] == 0x00;
 /* @endview */

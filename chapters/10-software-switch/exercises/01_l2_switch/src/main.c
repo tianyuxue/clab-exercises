@@ -39,7 +39,7 @@ struct br_port br_ports[BR_MAX_PORTS] = {
 
 int br_nports = 4;
 
-static uint32_t next_frame_id;
+static uint32_t next_trace_id;
 
 static void fmt_mac(char *buf, size_t n, const uint8_t *mac)
 {
@@ -321,7 +321,7 @@ bool br_ingress(struct br_port *in, uint8_t *frame, size_t len,
     if (len < ETH_HLEN)
         return false;
 
-    id = ++next_frame_id;
+    id = ++next_trace_id;
     /* @step receive */
     tagged = frame[12] == 0x81 && frame[13] == 0x00;
 /* @endview */
