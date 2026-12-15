@@ -71,6 +71,49 @@ static struct conntrack_entry *new_entry(uint8_t proto, enum ct_state state,
     return e;
 }
 
+/*
+ * Sweep every other port and multiple host addresses so a lookup that only
+ * compares a subset of the reply tuple is caught even if it still hashes the
+ * full tuple (colliding keys reach the same bucket).
+ */
+static int test_reply_lookup_full_tuple_filter(const struct flow_tuple *key)
+{
+    struct flow_tuple miss;
+    uint32_t i;
+
+    for (i = 1; i <= 65535; i++) {
+        if ((uint16_t)i != key->src_port) {
+            miss = *key;
+            miss.src_port = (uint16_t)i;
+            CHECK(ct_lookup_reply(&miss) == NULL);
+        }
+        if ((uint16_t)i != key->dst_port) {
+            miss = *key;
+            miss.dst_port = (uint16_t)i;
+            CHECK(ct_lookup_reply(&miss) == NULL);
+        }
+    }
+    for (i = 0; i < 256; i++) {
+        uint32_t candidate = (key->src_ip & 0xffffff00u) | i;
+
+        if (candidate != key->src_ip) {
+            miss = *key;
+            miss.src_ip = candidate;
+            CHECK(ct_lookup_reply(&miss) == NULL);
+        }
+        candidate = (key->dst_ip & 0xffffff00u) | i;
+        if (candidate != key->dst_ip) {
+            miss = *key;
+            miss.dst_ip = candidate;
+            CHECK(ct_lookup_reply(&miss) == NULL);
+        }
+    }
+    miss = *key;
+    miss.proto = (key->proto == IPPROTO_TCP) ? IPPROTO_UDP : IPPROTO_TCP;
+    CHECK(ct_lookup_reply(&miss) == NULL);
+    return 0;
+}
+
 static int test_lookup_insert_remove_both_indexes(void)
 {
     struct conntrack_entry *e;
@@ -92,9 +135,7 @@ static int test_lookup_insert_remove_both_indexes(void)
     miss = orig_key;
     miss.src_port = (uint16_t)(miss.src_port + 1);
     CHECK(ct_lookup_original(&miss) == NULL);
-    miss = reply_key;
-    miss.src_port = (uint16_t)(miss.src_port + 1);
-    CHECK(ct_lookup_reply(&miss) == NULL);
+    CHECK(test_reply_lookup_full_tuple_filter(&reply_key) == 0);
 
     ct_remove(e);
     CHECK(ct_lookup_original(&orig_key) == NULL);
@@ -162,6 +203,34 @@ static int test_tcp_state_machine(void)
     CHECK(e->expires_at_ms == 4000 + 3000);
     CHECK(ct_lookup_original(&orig_key) == e);
     CHECK(ct_lookup_reply(&reply_key) == e);
+    return 0;
+}
+
+static int test_syn_retransmit_keeps_entry(void)
+{
+    struct conntrack_entry *e;
+    struct flow_tuple orig_key;
+    struct conntrack_entry snap[4];
+
+    reset_ct();
+    e = new_entry(IPPROTO_TCP, CT_NEW, 42000, 42000);
+    CHECK(e != NULL);
+    orig_key = e->original;
+    ct_insert(e);
+
+    /* Initial SYN refreshes timers and stays CT_NEW. */
+    CHECK(!ct_update(e, CT_DIR_ORIGINAL, CT_TCP_SYN, 1000));
+    CHECK(e->state == CT_NEW);
+    CHECK(e->last_seen_ms == 1000);
+    CHECK(e->expires_at_ms == 1000 + 3000);
+
+    /* A retransmitted SYN must find the same entry instead of making a new one. */
+    CHECK(ct_lookup_original(&orig_key) == e);
+    CHECK(!ct_update(e, CT_DIR_ORIGINAL, CT_TCP_SYN, 2000));
+    CHECK(e->state == CT_NEW);
+    CHECK(e->last_seen_ms == 2000);
+    CHECK(e->expires_at_ms == 2000 + 3000);
+    CHECK(ct_snapshot(snap, 4) == 1);
     return 0;
 }
 
@@ -263,6 +332,8 @@ int main(void)
                        test_udp_touch_timeout);
     failed += run_test("test_tcp_state_machine",
                        test_tcp_state_machine);
+    failed += run_test("test_syn_retransmit_keeps_entry",
+                       test_syn_retransmit_keeps_entry);
     failed += run_test("test_tcp_rst",
                        test_tcp_rst);
     failed += run_test("test_expire_removes_both_indexes",
