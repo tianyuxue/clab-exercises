@@ -1,0 +1,12 @@
+id: 11-nat-gateway
+title: NAT 网关：从映射到连接跟踪
+difficulty: 5
+tags: [nat, napt, l3, conntrack, code]
+estimated_minutes: 200
+prerequisites: [10-software-switch]
+objectives:
+  - 在软件三层交换机上实现有状态 UDP NAPT，维护正反向映射、公网端口分配和超时回收
+  - 把映射表演进为 Conntrack，跟踪 TCP 状态、双向索引和状态相关超时
+topology: topology.clab.yml
+deploy:
+  timeout: 120s

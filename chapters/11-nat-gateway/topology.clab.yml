@@ -1,0 +1,67 @@
+name: clablings-nat-gateway
+
+topology:
+  nodes:
+    sw:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: switch
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'for i in 1 2 3 4; do ip link set eth$i up; done'
+    h1:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:10:11; ip addr add 192.168.10.11/24 dev eth1; ip link set eth1 up; ip route replace default via 192.168.10.254'
+    h2:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:10:12; ip addr add 192.168.10.12/24 dev eth1; ip link set eth1 up; ip route replace default via 192.168.10.254'
+    h3:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:20:13; ip addr add 192.168.20.13/24 dev eth1; ip link set eth1 up; ip route replace default via 192.168.20.254'
+    srv:
+      kind: linux
+      image: nicolaka/netshoot:v0.13
+      group: host
+      exec:
+        - sh -c 'sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null || true'
+        - sh -c 'ip link set eth1 address 02:00:00:00:30:10; ip addr add 203.0.113.10/24 dev eth1; ip link set eth1 up; ip route replace default via 203.0.113.1'
+        - |
+          sh -c 'cat > /tmp/echo.py <<"PY"
+          import socketserver, socket, threading
+          class Handler(socketserver.BaseRequestHandler):
+              def handle(self):
+                  while True:
+                      data = self.request.recv(4096)
+                      if not data:
+                          break
+                      self.request.sendall(data)
+          class Server(socketserver.ThreadingTCPServer):
+              allow_reuse_address = True
+              daemon_threads = True
+          def udp():
+              s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+              s.bind(("0.0.0.0", 9070))
+              while True:
+                  data, addr = s.recvfrom(65535)
+                  s.sendto(b"echo:" + data, addr)
+          threading.Thread(target=udp, daemon=True).start()
+          Server(("0.0.0.0", 8080), Handler).serve_forever()
+          PY
+          setsid python3 /tmp/echo.py >/tmp/echo.log 2>&1 </dev/null &'
+  links:
+    - endpoints: ["h1:eth1", "sw:eth1"]
+    - endpoints: ["h2:eth1", "sw:eth2"]
+    - endpoints: ["srv:eth1", "sw:eth3"]
+    - endpoints: ["h3:eth1", "sw:eth4"]

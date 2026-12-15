@@ -1,0 +1,24 @@
+- title: RFC 3022 — Traditional IP Network Address Translator
+  section: "Section 2.1–2.2"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc3022.html
+  intro: 最基础的 NAPT 语义：内网地址如何映射到单个公网地址上的端口，以及出入方向的转换。
+  question: 为什么 NAPT 需要在出方向分配端口，并在回方向按目的端口还原？
+- title: RFC 4787 — Network Address Translation Behavioral Requirements for Unicast UDP
+  section: "Section 4 — Mapping and Filtering"
+  kind: required
+  url: https://www.rfc-editor.org/rfc/rfc4787.html
+  intro: UDP NAT 的 Mapping / Filtering 分类和超时要求，用来对照本实验的简化策略。
+  question: 本实验的公网端口分配和反向过滤与 EIM/APF 有什么不同？
+- title: Linux Conntrack — TCP 状态跟踪
+  section: "nf_conntrack_proto_tcp.c"
+  kind: optional
+  url: https://elixir.bootlin.com/linux/v6.12/source/net/netfilter/nf_conntrack_proto_tcp.c
+  intro: 内核如何用 TCP 标志位驱动 conntrack 状态转移和超时。
+  question: 为什么收到单向 FIN 时不能立刻删除连接表项？
+- title: Linux NAT — 核心转换流程
+  section: "nf_nat_core.c"
+  kind: optional
+  url: https://elixir.bootlin.com/linux/v6.12/source/net/netfilter/nf_nat_core.c
+  intro: 内核 NAT 如何查出方向、选择映射并按注册的 manip 改写报文。
+  question: 内核如何把一条连接的正向和反向转换关联到同一个表项？
