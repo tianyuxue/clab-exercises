@@ -1,0 +1,271 @@
+id: 01_udp_napt
+title: 实现有状态 UDP NAPT
+brief: "在软件三层交换机上补全 src/nat.c：维护正反向 UDP 映射，按全局唯一规则分配公网端口，改写 IPv4/UDP 并重算校验和，支持空闲超时和端口回收；只改 src/nat.c。"
+type: code-implement
+difficulty: 5
+timeout: 180s
+hints:
+  - "正向 key 是 SNAT 前的 original 五元组；反向 key 是 reverse(translated)，必须逐字段比较协议、远端 IP/端口和公网 IP/端口。"
+  - "公网端口占用键是 (proto, public_ip, public_port)，优先保留落在范围内的源端口，冲突时从 port_min 顺序找第一个空闲端口。"
+  - "先改 IPv4 地址和 UDP 端口，再按伪首部完整重算 UDP checksum；原 checksum 为 0 时保持 0。IPv4 头 checksum 由框架在 TTL 递减后计算。"
+  - "过期或删除条目时必须同时从正向和反向哈希链摘除，端口才会被真正回收。"
+build:
+  image: gcc:13
+  command: make
+  output: nat-gateway
+run:
+  node: sw
+  dest: /root/nat-gateway
+  stop: |
+    sh -c 'killall nat-gateway 2>/dev/null || true; killall tcpdump 2>/dev/null || true; true'
+  start: |
+    sh -c 'killall nat-gateway 2>/dev/null || true; killall tcpdump 2>/dev/null || true; for i in 1 2 3 4; do ip link set eth$i up; done; rm -f /tmp/eth1.pcap /tmp/eth2.pcap /tmp/eth3.pcap /tmp/eth4.pcap /tmp/trace.jsonl /tmp/nat-gateway.log; setsid tcpdump -U -i eth1 -w /tmp/eth1.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth2 -w /tmp/eth2.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth3 -w /tmp/eth3.pcap >/dev/null 2>&1 </dev/null & setsid tcpdump -U -i eth4 -w /tmp/eth4.pcap >/dev/null 2>&1 </dev/null & sleep 0.5; NAT_UDP_TIMEOUT_SEC=5 NAT_PORT_MIN=41000 NAT_PORT_MAX=41999 nohup /root/nat-gateway --trace /tmp/trace.jsonl >/tmp/nat-gateway.log 2>&1 & echo $! > /tmp/nat-gateway.pid'
+assertions:
+  - name: nat.c 已实现
+    type: file
+    layer: control-plane
+    source: src/nat.c
+    not_contains: "I AM NOT DONE"
+    hint: 十个函数写好后删掉 "// I AM NOT DONE" 这一行。
+  - name: h1 通过 UDP SNAT 收到 echo 回包
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      python3 - <<'PY'
+      import socket, sys
+      s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+      s.bind(("0.0.0.0", 41000))
+      s.settimeout(2)
+      s.sendto(b"h1-req", ("203.0.113.10", 9070))
+      try:
+          data, _ = s.recvfrom(4096)
+      except Exception as e:
+          print("no reply:", e)
+          sys.exit(1)
+      print(data)
+      sys.exit(0 if data == b"echo:h1-req" else 1)
+      PY
+    wait: 15s
+    match:
+      exit_code: 0
+    hint: h1 必须从固定源端口 41000 绑定发送，回包应原样带回 echo:h1-req。
+  - name: eth1 出方向源地址和端口正确
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth1.pcap -nn "udp and src host 192.168.10.11 and src port 41000 and dst host 203.0.113.10 and dst port 9070" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: LAN 侧抓包应看到 h1 原始五元组 192.168.10.11:41000 → 203.0.113.10:9070。
+  - name: eth3 出方向已做 SNAT
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; n=$(tcpdump -r /tmp/eth3.pcap -nn "udp and src host 203.0.113.1 and src port 41000 and dst host 203.0.113.10 and dst port 9070" 2>/dev/null | wc -l); [ "$n" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: WAN 侧抓包源地址应变成 WAN SVI 203.0.113.1，端口保留 41000，目的不变。
+  - name: 回程报文在 WAN 和 LAN 两侧都正确还原
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth3.pcap -nn "udp and src host 203.0.113.10 and src port 9070 and dst host 203.0.113.1 and dst port 41000" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth1.pcap -nn "udp and src host 203.0.113.10 and src port 9070 and dst host 192.168.10.11 and dst port 41000" 2>/dev/null | wc -l); [ "$a" -gt 0 ] && [ "$b" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: eth3 看到回包发给公网端点 203.0.113.1:41000；反向 NAT 后 eth1 看到目的还原为 192.168.10.11:41000。
+  - name: 转换后的 IPv4 和 UDP 校验和正确
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; out=$(tshark -r /tmp/eth3.pcap -o ip.check_checksum:TRUE -o udp.check_checksum:TRUE -Y "udp && ip.src==203.0.113.1 && udp.srcport==41000 && ip.dst==203.0.113.10 && udp.dstport==9070 && ip.checksum.status==1 && udp.checksum.status==1" -T fields -e frame.number 2>/dev/null | wc -l); back=$(tshark -r /tmp/eth1.pcap -o ip.check_checksum:TRUE -o udp.check_checksum:TRUE -Y "udp && ip.src==203.0.113.10 && udp.srcport==9070 && ip.dst==192.168.10.11 && udp.dstport==41000 && ip.checksum.status==1 && udp.checksum.status==1" -T fields -e frame.number 2>/dev/null | wc -l); [ "$out" -gt 0 ] && [ "$back" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: 用 tshark 打开 IP/UDP 校验和验证，出方向和反向 NAT 后的回包都应为 Good。
+  - name: h1 从 41000 发送并发测试载荷
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      python3 - <<'PY'
+      import socket, sys
+      s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+      s.bind(("0.0.0.0", 41000))
+      s.settimeout(2)
+      s.sendto(b"h1-concurrent", ("203.0.113.10", 9070))
+      try:
+          data, _ = s.recvfrom(4096)
+      except Exception as e:
+          print("no reply:", e)
+          sys.exit(1)
+      print(data)
+      sys.exit(0 if data == b"echo:h1-concurrent" else 1)
+      PY
+    wait: 10s
+    match:
+      exit_code: 0
+    hint: h1 先占用公网端口 41000，随后 h2 用同一源端口访问时才能验证冲突分配。
+  - name: h2 从 41000 发送并发测试载荷
+    type: exec
+    layer: data-plane
+    node: h2
+    cmd: |
+      python3 - <<'PY'
+      import socket, sys
+      s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+      s.bind(("0.0.0.0", 41000))
+      s.settimeout(2)
+      s.sendto(b"h2-concurrent", ("203.0.113.10", 9070))
+      try:
+          data, _ = s.recvfrom(4096)
+      except Exception as e:
+          print("no reply:", e)
+          sys.exit(1)
+      print(data)
+      sys.exit(0 if data == b"echo:h2-concurrent" else 1)
+      PY
+    wait: 10s
+    match:
+      exit_code: 0
+    hint: h2 收到自己的 echo:h2-concurrent 才能证明没有串包；映射应在有效期内。
+  - name: WAN pcap 同时出现 41000 和 41001 两条映射
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sh -c 'sleep 1; a=$(tcpdump -r /tmp/eth3.pcap -nn "udp and src host 203.0.113.1 and src port 41000 and dst host 203.0.113.10 and dst port 9070" 2>/dev/null | wc -l); b=$(tcpdump -r /tmp/eth3.pcap -nn "udp and src host 203.0.113.1 and src port 41001 and dst host 203.0.113.10 and dst port 9070" 2>/dev/null | wc -l); [ "$a" -gt 0 ] && [ "$b" -gt 0 ]'
+    match:
+      exit_code: 0
+    hint: h1 保留 41000；h2 同源端口冲突时顺序扫描应分到 41001。
+  - name: h1 等待超时后重新发送并复用 41000
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      python3 - <<'PY'
+      import socket, sys, time
+      time.sleep(6)
+      s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+      s.bind(("0.0.0.0", 41000))
+      s.settimeout(3)
+      s.sendto(b"h1-after-timeout", ("203.0.113.10", 9070))
+      try:
+          data, _ = s.recvfrom(4096)
+      except Exception as e:
+          print("no reply:", e)
+          sys.exit(1)
+      print(data)
+      sys.exit(0 if data == b"echo:h1-after-timeout" else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: 等待超过 NAT_UDP_TIMEOUT_SEC=5 秒让旧映射过期，再用同一源端口发送应重新建表。
+  - name: trace 记录超时回收和 41000 端口复用
+    type: exec
+    layer: control-plane
+    node: sw
+    cmd: |
+      python3 - <<'PY'
+      import json, sys
+      expired = 0
+      inserts_41000 = 0
+      with open("/tmp/trace.jsonl") as f:
+          for line in f:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  ev = json.loads(line)
+              except Exception:
+                  continue
+              if ev.get("ev") == "nat_expire":
+                  expired += 1
+              if ev.get("ev") == "nat_insert" and ev.get("public_port") == 41000:
+                  inserts_41000 += 1
+      print("expire", expired, "insert_41000", inserts_41000)
+      sys.exit(0 if expired >= 1 and inserts_41000 >= 2 else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: 过期应产生 nat_expire；超时后重发应再次产生 public_port=41000 的 nat_insert。
+  - name: h1 从源地址 192.168.10.11 ping 通 h3
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      sh -c 'ip neigh flush all; ping -c 3 -W 2 192.168.20.13'
+    wait: 20s
+    match:
+      exit_code: 0
+    hint: h1 和 h3 都在 LAN zone，VLAN10 到 VLAN20 只做三层路由，不做 NAT。
+  - name: h1→h3 源 IP 保持不变且不产生 NAT 映射
+    type: exec
+    layer: data-plane
+    node: sw
+    cmd: |
+      sleep 1
+      a=$(tcpdump -r /tmp/eth4.pcap -nn "icmp and src host 192.168.10.11 and dst host 192.168.20.13" 2>/dev/null | wc -l)
+      b=$(tcpdump -r /tmp/eth4.pcap -nn "icmp and dst host 192.168.20.13 and not src host 192.168.10.11" 2>/dev/null | wc -l)
+      [ "$a" -gt 0 ] || exit 1
+      [ "$b" -eq 0 ] || exit 1
+      python3 - <<'PY'
+      import json, sys
+      bad = 0
+      with open("/tmp/trace.jsonl") as f:
+          for line in f:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  ev = json.loads(line)
+              except Exception:
+                  continue
+              if ev.get("ev") in ("nat_insert", "nat_translate") and "192.168.20.13" in line:
+                  bad += 1
+      print("bad", bad)
+      sys.exit(0 if bad == 0 else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: eth4 抓包应看到未改写的源地址 192.168.10.11，trace 中也不应为 h3 流创建 NAT 表项。
+  - name: trace 中没有异常丢包或分配失败
+    type: exec
+    layer: control-plane
+    node: sw
+    cmd: |
+      python3 - <<'PY'
+      import json, sys
+      events = 0
+      bad = []
+      with open("/tmp/trace.jsonl") as f:
+          for line in f:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  ev = json.loads(line)
+              except Exception as exc:
+                  bad.append("invalid-json:%s" % exc)
+                  continue
+              events += 1
+              kind = ev.get("ev")
+              if kind == "nat_drop":
+                  reason = ev.get("reason")
+                  if reason != "unsupported_proto":
+                      bad.append("nat_drop:%s" % reason)
+              elif kind == "l3_drop":
+                  bad.append("l3_drop:%s" % ev.get("reason"))
+              elif kind in ("egress_drop", "tx_error"):
+                  bad.append("%s:%s" % (kind, ev.get("reason")))
+              elif kind == "nat_alloc" and ev.get("ok") is False:
+                  bad.append("nat_alloc:%s" % ev.get("reason"))
+      print("events", events, "bad", bad[:5])
+      sys.exit(0 if events > 0 and not bad else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: trace 必须是合法 JSONL；除 unsupported_proto 外不应出现主流程丢包、端口耗尽或表满。
