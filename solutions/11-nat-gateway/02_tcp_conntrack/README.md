@@ -19,7 +19,10 @@
   的值，非法或缺省回落默认值。同时清空条目池与两个桶数组。
 - **条目生命周期**：`ct_alloc()` 取第一个 `used == 0` 的槽，清零并置 `used = 1`、两个
   next 指针为 `-1`；`ct_insert()` 标记 `used = 1` 并头插两个桶；`ct_remove()` 清
-  `used = 0` 并重置 next 指针，便于释放端口和复用槽位；`ct_snapshot()` 按池顺序导出。
+  `used = 0` 并重置 next 指针，便于释放端口和复用槽位；`ct_snapshot()` 按池顺序导出
+  `used` 条目。因为 `conntrack.h` 的签名没有 `now` 参数（且单元测试只链接
+  `conntrack.c + trace.c`，不能引入 `now_ms()` 依赖），它不做时间过滤；主循环每轮调用
+  `ct_expire(now_ms())` 负责把过期条目摘除，与头文件注释和单元测试的合成时间戳保持一致。
 - **TCP 简化状态机**：UDP 只刷新时间；TCP 中 `RST → CT_RESET`（终止态直到超时），`FIN`
   按方向独立置位 `original_fin_seen` / `reply_fin_seen`，单向 FIN 进入 `CT_FIN_SEEN`，
   双向 FIN 进入 `CT_CLOSED`，`CT_NEW` 收到返回方向 SYN+ACK 进入 `CT_ESTABLISHED`；
@@ -43,7 +46,7 @@
 
 ```sh
 cd solutions/11-nat-gateway/02_tcp_conntrack
-./verify.sh              # lint + 覆盖答案 + clablings test（23 条断言）+ 还原
+./verify.sh              # lint + 覆盖答案 + clablings test（27 条断言）+ 还原
 ./verify.sh --negative   # 骨架必须失败，答案必须通过
 ./verify.sh --keep       # 只覆盖答案并打印手动命令
 ./verify.sh --lint-only  # 只跑 clablings lint
@@ -60,10 +63,12 @@ make && sh tests/run.sh  # 输出 conntrack test ok；骨架输出 7 test(s) fai
 
 集成断言覆盖：`conntrack.c` sentinel、TCP 三次握手与 echo、WAN/LAN pcap 五元组和 IPv4/TCP
 校验和、trace `ct_create`/`ct_state`/双向 lookup 同一 `entry_id`、双向数据保持
-`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、UDP
-回包/并发/超时回归、同源端口 TCP 并发分配 41000/41001 不串包，以及 trace 泄漏和异常丢包
-检查；trace 事件 `ct_lookup`、`ct_create`、`ct_state`、`ct_expire`、`ct_destroy` 均被断言
-命中。
+`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、
+孤立 ACK/FIN/RST/SYN-ACK 被丢弃（`nat_drop reason=ct_syn_required`，无 `nat_alloc`/
+`ct_create`）、同源端口连续两次 SYN 只建一条表项且回包命中同一 `entry_id`/公网端口（pcap
+在 LAN 和 WAN 两侧都看到两个 SYN）、UDP 回包/并发/超时回归、同源端口 TCP 并发分配
+41000/41001 不串包，以及 trace 泄漏和异常丢包检查；trace 事件 `ct_lookup`、`ct_create`、
+`ct_state`、`ct_expire`、`ct_destroy` 均被断言命中。
 
 手动观察（先 `./verify.sh --keep`，再按练习 README 启动拓扑；或用 `clablings run`）：
 
@@ -112,5 +117,12 @@ print(s.recv(4096)); s.close()'
 - IPv4/UDP checksum、UDP checksum 为 0、反向查找过滤、端口冲突、Reverse NAT hook 顺序、
   LAN→LAN 误 SNAT 等框架/第一期条目在第一期 `solutions/11-nat-gateway/01_udp_napt/README.md`
   的负向校准中记录；第二期回归继续覆盖 UDP 路径（上表第 5、6 项）。
-- 表满/端口耗尽与孤立/非初始 SYN 由框架 `nat.c` 的 `ct_syn_required`、`table_full`、
-  `port_exhausted` 路径和集成 trace 泄漏检查覆盖。
+- 孤立/非初始 TCP 报文：集成断言在 h1 用 raw socket 发送 ACK/FIN/RST/SYN-ACK 四个孤立
+  报文，校验 `nat_drop reason=ct_syn_required` 且没有 `nat_alloc`/`ct_create`；因此该行为
+  有端到端 trace 证据。
+- 重传 SYN：单元测试 `test_syn_retransmit_keeps_entry` 验证 `ct_lookup_original()` 命中
+  同一 `CT_NEW` 表项且不新建第二条；集成断言用 raw socket 从同一源端口连续发送两次 SYN，
+  校验同一 `original` 只有一次 `ct_create`、lookup 出现 miss→hit 且 `entry_id` 一致，且
+  LAN/WAN pcap 中各有两个 SYN、WAN 源端口相同。
+- 表满/端口耗尽：由框架 `nat.c` 的 `table_full`/`port_exhausted` 路径和 trace 泄漏检查
+  防护，但当前集成断言未构造表满或端口范围耗尽的场景（属于框架路径，不在学员修改范围）。

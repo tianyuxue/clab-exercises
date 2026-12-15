@@ -72,7 +72,7 @@ void trace_open(const char *path)
         return;
     trace_fp = fopen(path, "w");
     if (trace_fp == NULL) {
-        perror("l2-switch: trace");
+        perror("nat-gateway: trace");
         return;
     }
     trace_seq = 0;

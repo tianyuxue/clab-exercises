@@ -423,6 +423,191 @@ assertions:
     match:
       exit_code: 0
     hint: RST 报文应把表项状态变为 CT_RESET，并在 NAT_TCP_RST_TIMEOUT_SEC=2 后被 ct_expire/ct_destroy 回收，而不是立即删除。
+  - name: h1 发送孤立 TCP ACK/FIN/RST/SYN-ACK
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      python3 - <<'PY'
+      import socket, struct, sys
+      def csum(data):
+          if len(data) % 2:
+              data += b"\0"
+          s = sum(struct.unpack("!%dH" % (len(data) // 2), data))
+          while s >> 16:
+              s = (s & 0xffff) + (s >> 16)
+          return (~s) & 0xffff
+      src_ip = socket.inet_aton("192.168.10.11")
+      dst_ip = socket.inet_aton("203.0.113.10")
+      def send_tcp(src_port, flags):
+          tcp = struct.pack("!HHIIBBHHH", src_port, 8080, 1, 0, 5 << 4, flags, 65535, 0, 0)
+          pseudo = src_ip + dst_ip + struct.pack("!BBH", 0, 6, len(tcp))
+          tcp = struct.pack("!HHIIBBHHH", src_port, 8080, 1, 0, 5 << 4, flags, 65535,
+                            csum(pseudo + tcp), 0)
+          ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40, 1, 0, 64, 6, 0, src_ip, dst_ip)
+          ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40, 1, 0, 64, 6, csum(ip), src_ip, dst_ip)
+          s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+          s.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
+          s.sendto(ip + tcp, ("203.0.113.10", 8080))
+          s.close()
+      try:
+          for port, flags in ((42010, 0x10), (42011, 0x01), (42012, 0x04), (42013, 0x12)):
+              send_tcp(port, flags)
+      except Exception as e:
+          print("raw send failed:", e)
+          sys.exit(1)
+      print("sent orphan segments")
+      PY
+    wait: 10s
+    match:
+      exit_code: 0
+    hint: 用 raw socket 从固定源端口发送非初始 SYN 的孤立 TCP 报文（ACK/FIN/RST/SYN-ACK）到 srv:8080；它们不能被用来建立表项。
+  - name: trace 记录孤立 TCP 报文被丢弃且未创建表项
+    type: exec
+    layer: control-plane
+    node: sw
+    cmd: |
+      python3 - <<'PY'
+      import json, sys, time
+      time.sleep(0.5)
+      orphans = {
+          "tcp:192.168.10.11:42010->203.0.113.10:8080",
+          "tcp:192.168.10.11:42011->203.0.113.10:8080",
+          "tcp:192.168.10.11:42012->203.0.113.10:8080",
+          "tcp:192.168.10.11:42013->203.0.113.10:8080",
+      }
+      lookups = {}
+      alloc_ids = set()
+      drops = set()
+      created = []
+      with open("/tmp/trace.jsonl") as f:
+          for line in f:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  ev = json.loads(line)
+              except Exception:
+                  continue
+              kind = ev.get("ev")
+              if kind == "ct_lookup" and ev.get("dir") == "orig" and ev.get("tuple") in orphans:
+                  if ev.get("hit") is False:
+                      lookups[ev.get("tuple")] = ev.get("id")
+              elif kind == "nat_alloc":
+                  alloc_ids.add(ev.get("id"))
+              elif kind == "nat_drop":
+                  drops.add((ev.get("id"), ev.get("dir"), ev.get("reason")))
+              elif kind == "ct_create" and ev.get("original") in orphans:
+                  created.append(ev.get("original"))
+      missing = []
+      allocated = []
+      for tuple_ in sorted(orphans):
+          fid = lookups.get(tuple_)
+          if fid is None or (fid, "out", "ct_syn_required") not in drops:
+              missing.append(tuple_)
+          if fid in alloc_ids:
+              allocated.append(tuple_)
+      print("missing", missing, "allocated", allocated, "created", created)
+      sys.exit(0 if not missing and not allocated and not created else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: 每个孤立报文应产生 hit=false 的 ct_lookup，并产生同 id 的 nat_drop reason=ct_syn_required；trace 中不应为这些五元组产生 nat_alloc 或 ct_create。
+  - name: h1 同源端口连续发送两次相同 SYN
+    type: exec
+    layer: data-plane
+    node: h1
+    cmd: |
+      python3 - <<'PY'
+      import socket, struct, sys, time
+      def csum(data):
+          if len(data) % 2:
+              data += b"\0"
+          s = sum(struct.unpack("!%dH" % (len(data) // 2), data))
+          while s >> 16:
+              s = (s & 0xffff) + (s >> 16)
+          return (~s) & 0xffff
+      src_ip = socket.inet_aton("192.168.10.11")
+      dst_ip = socket.inet_aton("203.0.113.10")
+      def send_syn():
+          tcp = struct.pack("!HHIIBBHHH", 42020, 8080, 1000, 0, 5 << 4, 0x02, 65535, 0, 0)
+          pseudo = src_ip + dst_ip + struct.pack("!BBH", 0, 6, len(tcp))
+          tcp = struct.pack("!HHIIBBHHH", 42020, 8080, 1000, 0, 5 << 4, 0x02, 65535,
+                            csum(pseudo + tcp), 0)
+          ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40, 1, 0, 64, 6, 0, src_ip, dst_ip)
+          ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40, 1, 0, 64, 6, csum(ip), src_ip, dst_ip)
+          s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+          s.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
+          s.sendto(ip + tcp, ("203.0.113.10", 8080))
+          s.close()
+      try:
+          send_syn()
+          time.sleep(0.05)
+          send_syn()
+      except Exception as e:
+          print("raw syn failed:", e)
+          sys.exit(1)
+      print("sent two syns")
+      PY
+    wait: 10s
+    match:
+      exit_code: 0
+    hint: 从固定源端口 42020 连续发送两次相同初始 SYN，模拟 TCP SYN 重传；第二次应命中已有 CT_NEW 表项。
+  - name: trace 和抓包证明重传 SYN 复用同一表项和公网端口
+    type: exec
+    layer: control-plane
+    node: sw
+    cmd: |
+      python3 - <<'PY'
+      import json, subprocess, sys, time
+      time.sleep(1)
+      orig = "tcp:192.168.10.11:42020->203.0.113.10:8080"
+      creates = []
+      lookups = []
+      with open("/tmp/trace.jsonl") as f:
+          for line in f:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  ev = json.loads(line)
+              except Exception:
+                  continue
+              kind = ev.get("ev")
+              if kind == "ct_create" and ev.get("original") == orig:
+                  creates.append(ev)
+              elif kind == "ct_lookup" and ev.get("dir") == "orig" and ev.get("tuple") == orig:
+                  lookups.append(ev)
+      if len(creates) != 1:
+          print("creates", len(creates))
+          sys.exit(1)
+      entry_id = creates[0].get("entry_id")
+      port = creates[0].get("public_port")
+      miss = any(ev.get("hit") is False for ev in lookups)
+      hit_same = any(ev.get("hit") is True and ev.get("entry_id") == entry_id
+                     for ev in lookups)
+      if not (type(port) is int and port > 0 and miss and hit_same):
+          print("entry", entry_id, "port", port, "lookups", lookups)
+          sys.exit(1)
+      def count(pcap, filt):
+          p = subprocess.run(["tcpdump", "-r", pcap, "-nn", filt],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+          return len([l for l in p.stdout.splitlines() if l.strip()])
+      lan_syns = count("/tmp/eth1.pcap",
+                       "tcp and src host 192.168.10.11 and src port 42020 and "
+                       "dst host 203.0.113.10 and dst port 8080 and "
+                       "tcp[tcpflags] & tcp-syn != 0")
+      wan_syns = count("/tmp/eth3.pcap",
+                       "tcp and src host 203.0.113.1 and src port %d and "
+                       "dst host 203.0.113.10 and dst port 8080 and "
+                       "tcp[tcpflags] & tcp-syn != 0" % port)
+      print("creates", len(creates), "entry", entry_id, "port", port,
+            "lan_syns", lan_syns, "wan_syns", wan_syns)
+      sys.exit(0 if lan_syns >= 2 and wan_syns >= 2 else 1)
+      PY
+    match:
+      exit_code: 0
+    hint: 同一 original 五元组只能出现一次 ct_create；两次 SYN 的 ct_lookup 应分别为 miss 和 hit 且后一次 entry_id 相同；LAN/WAN 抓包应看到两个 SYN 且 WAN 源端口是同一个公网端口。
   - name: h1 UDP SNAT 回归收到 echo 回包
     type: exec
     layer: data-plane
@@ -570,7 +755,7 @@ assertions:
     wait: 10s
     match:
       exit_code: 0
-    hint: h1 在后台保持源端口 41000 的 TCP 连接，先验证它收到自己的 echo:h1-concurrent。
+    hint: h1 在后台保持源端口 41000 的 TCP 连接，先验证它收到自己的 h1-concurrent（TCP echo 原样返回，无 `echo:` 前缀）。
   - name: h2 从相同源端口并发连接并收到自己的回包
     type: exec
     layer: data-plane
@@ -681,7 +866,7 @@ assertions:
               eid = ev.get("entry_id")
               if kind == "nat_drop":
                   reason = ev.get("reason")
-                  if reason != "unsupported_proto":
+                  if reason not in ("unsupported_proto", "ct_syn_required"):
                       bad.append("nat_drop:%s" % reason)
               elif kind == "l3_drop":
                   bad.append("l3_drop:%s" % ev.get("reason"))
@@ -718,4 +903,4 @@ assertions:
       PY
     match:
       exit_code: 0
-    hint: trace 必须是合法 JSONL，ct_expire 后必须跟 ct_destroy，条目存活期间不得重复创建或引用未知 entry_id，且不应出现主流程异常丢包或分配失败。
+    hint: trace 必须是合法 JSONL，ct_expire 后必须跟 ct_destroy，条目存活期间不得重复创建或引用未知 entry_id；除 unsupported_proto 和已断言的孤立 TCP ct_syn_required 外，不应出现主流程异常丢包或分配失败。

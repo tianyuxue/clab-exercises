@@ -48,7 +48,7 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 | `ct_update()` | UDP 只刷新时间；TCP 按 flags 更新状态和两个方向的 FIN 位，再刷新 `last_seen_ms` / `expires_at_ms`；状态或 FIN 位变化返回 `true` |
 | `ct_timeout_ms()` | 按协议/状态返回毫秒超时 |
 | `ct_expire()` | 扫描 `used && expires_at_ms <= now_ms` 的条目：emit `ct_expire`，`ct_remove()`，emit `ct_destroy` |
-| `ct_snapshot()` | 按池顺序导出 `used` 条目，供测试和调试使用 |
+| `ct_snapshot()` | 按池顺序导出 `used` 条目，供测试和调试使用（接口没有 `now` 参数，过期条目由 `ct_expire()` 回收） |
 
 ## 数据结构与双索引
 
@@ -96,7 +96,9 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 | `NAT_TCP_CLOSED_TIMEOUT_SEC` | `CT_CLOSED` | 10 | 3 |
 | `NAT_TCP_RST_TIMEOUT_SEC` | `CT_RESET` | 5 | 2 |
 
-`nat_init()` 仍读取 `NAT_UDP_TIMEOUT_SEC`、`NAT_PORT_MIN`、`NAT_PORT_MAX`，供 UDP/端口范围校验使用。
+`ct_init()` 从 `NAT_UDP_TIMEOUT_SEC` 读取 UDP / `CT_UDP` 超时（其余五个变量对应 TCP 状态）。
+框架里的 `nat_init()` 读取 `NAT_PORT_MIN` / `NAT_PORT_MAX` 供端口分配使用；它也会解析
+`NAT_UDP_TIMEOUT_SEC`，但 UDP 超时以 `ct_init()` 的配置为准。
 
 ## Trace 约定
 
@@ -157,5 +159,7 @@ print(s.recv(4096)); s.close()'
 
 集成断言覆盖：`conntrack.c` sentinel、TCP 三次握手与 echo、WAN/LAN pcap 五元组和 IPv4/TCP
 校验和、trace `ct_create`/`ct_state`/双向 lookup 同一 `entry_id`、双向数据保持
-`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、UDP
-回包/并发/超时回归、同源端口 TCP 并发分配 42100/42101 不串包，以及 trace 泄漏和异常丢包检查。
+`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、
+孤立 ACK/FIN/RST/SYN-ACK 被丢弃（`ct_syn_required`）且不建表、同源端口重传 SYN 复用同一
+表项和公网端口、UDP 回包/并发/超时回归、同源端口 TCP 并发（源端口 41000）分配
+41000/41001 不串包，以及 trace 泄漏和异常丢包检查。

@@ -38,18 +38,16 @@ assertions:
       s.bind(("0.0.0.0", 41000))
       s.settimeout(2)
       s.sendto(b"h1-req", ("203.0.113.10", 9070))
-      try:
-          data, _ = s.recvfrom(4096)
-      except Exception as e:
-          print("no reply:", e)
-          sys.exit(1)
-      print(data)
-      sys.exit(0 if data == b"echo:h1-req" else 1)
+      data, _ = s.recvfrom(4096)
+      s.sendto(b"h1-req", ("203.0.113.10", 9070))
+      data2, _ = s.recvfrom(4096)
+      print(data, data2)
+      sys.exit(0 if data == b"echo:h1-req" and data2 == b"echo:h1-req" else 1)
       PY
     wait: 15s
     match:
       exit_code: 0
-    hint: h1 必须从固定源端口 41000 绑定发送，回包应原样带回 echo:h1-req。
+    hint: h1 必须从固定源端口 41000 连续发送两次并收到原样 echo:h1-req；第二次应命中已有映射。
   - name: eth1 出方向源地址和端口正确
     type: exec
     layer: data-plane
@@ -164,15 +162,39 @@ assertions:
     match:
       exit_code: 0
     hint: 等待超过 NAT_UDP_TIMEOUT_SEC=5 秒让旧映射过期，再用同一源端口发送应重新建表。
-  - name: trace 记录超时回收和 41000 端口复用
+  - name: trace 记录 lookup、alloc、translate、insert 和超时回收
     type: exec
     layer: control-plane
     node: sw
     cmd: |
       python3 - <<'PY'
       import json, sys
-      expired = 0
+      H1_ORIG = "udp:192.168.10.11:41000->203.0.113.10:9070"
+      H1_TRANS = "udp:203.0.113.1:41000->203.0.113.10:9070"
+      H1_REPLY = "udp:203.0.113.10:9070->203.0.113.1:41000"
+      H1_REVERSED = "udp:203.0.113.10:9070->192.168.10.11:41000"
+      PUB_IP = (203 << 24) | (0 << 16) | (113 << 8) | 1
+      errors = []
+      out_lookup = 0
+      out_lookup_hit = 0
+      out_lookup_miss = 0
+      in_lookup = 0
+      in_lookup_hit = 0
+      alloc_ok = 0
+      alloc_41000 = 0
+      inserts = 0
       inserts_41000 = 0
+      translate_out = 0
+      translate_in = 0
+      translate_out_h1 = 0
+      translate_in_h1 = 0
+      expired = 0
+      expire_h1 = 0
+      drops = 0
+
+      def is_int(v):
+          return type(v) is int
+
       with open("/tmp/trace.jsonl") as f:
           for line in f:
               line = line.strip()
@@ -180,18 +202,105 @@ assertions:
                   continue
               try:
                   ev = json.loads(line)
-              except Exception:
+              except Exception as exc:
+                  errors.append("invalid-json:%s" % exc)
                   continue
-              if ev.get("ev") == "nat_expire":
+              kind = ev.get("ev")
+              if kind == "nat_outbound_lookup":
+                  out_lookup += 1
+                  if not (is_int(ev.get("id")) and ev.get("dir") == "out" and
+                          isinstance(ev.get("tuple"), str) and ev.get("tuple") and
+                          type(ev.get("hit")) is bool):
+                      errors.append("bad-nat_outbound_lookup")
+                  elif ev["hit"]:
+                      out_lookup_hit += 1
+                  else:
+                      out_lookup_miss += 1
+              elif kind == "nat_inbound_lookup":
+                  in_lookup += 1
+                  if not (is_int(ev.get("id")) and
+                          isinstance(ev.get("tuple"), str) and ev.get("tuple") and
+                          type(ev.get("hit")) is bool and
+                          isinstance(ev.get("reason"), str) and ev.get("reason")):
+                      errors.append("bad-nat_inbound_lookup")
+                  elif ev["hit"]:
+                      in_lookup_hit += 1
+              elif kind == "nat_alloc":
+                  if not (is_int(ev.get("id")) and ev.get("proto") == 17 and
+                          is_int(ev.get("requested_port")) and
+                          is_int(ev.get("public_ip")) and
+                          is_int(ev.get("allocated_port")) and
+                          type(ev.get("ok")) is bool and
+                          isinstance(ev.get("reason"), str) and ev.get("reason")):
+                      errors.append("bad-nat_alloc")
+                  elif ev["ok"]:
+                      alloc_ok += 1
+                      if ev.get("public_ip") != PUB_IP:
+                          errors.append("bad-nat_alloc-public_ip")
+                      if not (41000 <= ev.get("allocated_port") <= 41999):
+                          errors.append("bad-nat_alloc-port")
+                      if (ev.get("requested_port") == 41000 and
+                              ev.get("allocated_port") == 41000):
+                          alloc_41000 += 1
+              elif kind == "nat_insert":
+                  inserts += 1
+                  if not (is_int(ev.get("id")) and is_int(ev.get("entry_id")) and
+                          ev.get("entry_id") > 0 and
+                          isinstance(ev.get("original"), str) and ev.get("original") and
+                          isinstance(ev.get("translated"), str) and ev.get("translated") and
+                          is_int(ev.get("public_port"))):
+                      errors.append("bad-nat_insert")
+                  elif ev.get("public_port") == 41000:
+                      inserts_41000 += 1
+              elif kind == "nat_translate":
+                  if not (is_int(ev.get("id")) and
+                          ev.get("dir") in ("out", "in") and
+                          isinstance(ev.get("tuple_before"), str) and ev.get("tuple_before") and
+                          isinstance(ev.get("tuple_after"), str) and ev.get("tuple_after")):
+                      errors.append("bad-nat_translate")
+                  elif ev.get("dir") == "out":
+                      translate_out += 1
+                      if (ev.get("tuple_before") == H1_ORIG and
+                              ev.get("tuple_after") == H1_TRANS):
+                          translate_out_h1 += 1
+                  else:
+                      translate_in += 1
+                      if (ev.get("tuple_before") == H1_REPLY and
+                              ev.get("tuple_after") == H1_REVERSED):
+                          translate_in_h1 += 1
+              elif kind == "nat_expire":
                   expired += 1
-              if ev.get("ev") == "nat_insert" and ev.get("public_port") == 41000:
-                  inserts_41000 += 1
-      print("expire", expired, "insert_41000", inserts_41000)
-      sys.exit(0 if expired >= 1 and inserts_41000 >= 2 else 1)
+                  if not (is_int(ev.get("entry_id")) and ev.get("entry_id") > 0 and
+                          is_int(ev.get("proto")) and
+                          isinstance(ev.get("tuple"), str) and ev.get("tuple") and
+                          isinstance(ev.get("reason"), str) and ev.get("reason")):
+                      errors.append("bad-nat_expire")
+                  elif ev.get("tuple") == H1_ORIG:
+                      expire_h1 += 1
+              elif kind == "nat_drop":
+                  drops += 1
+                  if not (is_int(ev.get("id")) and ev.get("dir") in ("out", "in") and
+                          isinstance(ev.get("reason"), str) and ev.get("reason")):
+                      errors.append("bad-nat_drop")
+      checks = {
+          "out_lookup": out_lookup >= 2 and out_lookup_miss >= 1 and out_lookup_hit >= 1,
+          "in_lookup": in_lookup >= 1 and in_lookup_hit >= 1,
+          "alloc": alloc_ok >= 1 and alloc_41000 >= 1,
+          "insert": inserts >= 2 and inserts_41000 >= 2,
+          "translate": translate_out >= 1 and translate_in >= 1 and
+                       translate_out_h1 >= 1 and translate_in_h1 >= 1,
+          "expire": expired >= 1 and expire_h1 >= 1,
+      }
+      print("lookup_out", out_lookup, out_lookup_hit, out_lookup_miss,
+            "lookup_in", in_lookup, in_lookup_hit, "alloc", alloc_ok, alloc_41000,
+            "insert", inserts, inserts_41000, "translate", translate_out, translate_in,
+            "expire", expired, expire_h1, "drop", drops, "errors", errors[:5])
+      ok = not errors and all(checks.values())
+      sys.exit(0 if ok else 1)
       PY
     match:
       exit_code: 0
-    hint: 过期应产生 nat_expire；超时后重发应再次产生 public_port=41000 的 nat_insert。
+    hint: trace 应包含带完整字段的 nat_outbound_lookup（有 miss 和 hit）、成功 nat_alloc、nat_inbound_lookup、出/入方向 nat_translate、public_port=41000 的 nat_insert（>=2）和 nat_expire；nat_drop 若出现也必须带 id/dir/reason。
   - name: h1 从源地址 192.168.10.11 ping 通 h3
     type: exec
     layer: data-plane

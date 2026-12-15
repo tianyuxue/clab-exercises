@@ -68,6 +68,22 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
 - 只支持标准 IPv4 头（`ihl >= 5`，按 `ihl * 4` 定位传输层）和 UDP；分片、畸形包、
   非 UDP（例如 TCP）在出方向返回 `false` 并 trace 对应原因。
 
+## Trace 约定
+
+`--trace` 输出 JSONL，每条事件都有公共字段 `seq/t_us/ev/code`；`nat.c` 需要按下列时机和字段调用 trace：
+
+| 事件 `ev` | 关键字段 | 触发点 |
+|---|---|---|
+| `nat_outbound_lookup` | `id`, `dir`（`out`）, `tuple`, `hit` | 出方向正向查表后 |
+| `nat_alloc` | `id`, `proto`, `requested_port`, `public_ip`, `allocated_port`, `ok`, `reason` | 端口分配后（成功 `reason="ok"`；耗尽 `ok=false reason="port_exhausted"`） |
+| `nat_insert` | `id`, `entry_id`, `original`, `translated`, `public_port`（整数） | 新建并插入正反向索引后 |
+| `nat_translate` | `id`, `dir`（`out` / `in`）, `tuple_before`, `tuple_after` | `nat_snat()` / `nat_reverse()` 改写后 |
+| `nat_inbound_lookup` | `id`, `tuple`, `hit`, `reason` | WAN 入方向反向查表后（未命中 `reason="no_mapping"`） |
+| `nat_expire` | `entry_id`, `proto`, `tuple`, `reason` | 条目过期删除前后（`reason="timeout"`） |
+| `nat_drop` | `id`, `dir`, `reason` | 丢包时，`reason` 取 `unsupported_proto` / `fragment` / `malformed` / `no_mapping` / `port_exhausted` / `table_full` |
+
+`tuple` 使用 `proto:src_ip:src_port->dst_ip:dst_port` 字符串，IP 为点分十进制；`entry_id` 是条目池下标 + 1。trace 只是观测输出，不改变数据面行为；集成断言会检查查表命中/未命中、成功分配、出/入方向改写、插入和超时回收等事件字段。
+
 ## 常见坑
 
 - **反向 NAT 必须先于本机地址判断**：回包目的 IP 是 WAN SVI 地址，如果框架先判断
@@ -120,4 +136,4 @@ print(s.recvfrom(4096)[0])'
 
 集成断言覆盖：`nat.c` sentinel、h1 UDP echo、eth1/eth3 出向 pcap、回程 pcap、
 tshark 校验和、h1/h2 同源端口并发、超时回收与端口复用、h1↔h3 跨 VLAN LAN → LAN
-回归，以及 trace 异常检查。
+回归，以及 trace 事件字段和异常检查。
