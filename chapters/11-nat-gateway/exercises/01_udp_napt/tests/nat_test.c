@@ -518,6 +518,103 @@ static int test_unsupported_proto_drops(void)
     return 0;
 }
 
+static int test_zone_guard_no_nat(void)
+{
+    uint8_t buf[FRAME_MAX], copy[FRAME_MAX];
+    struct br_frame f;
+    struct nat_entry entries[4];
+    size_t len;
+
+    reset_nat();
+    mock_now = 5500;
+
+    /* LAN -> LAN must not be translated even if handed to nat_outbound(). */
+    len = build_frame(buf, IPPROTO_UDP, H1_IP, IP4(192, 168, 20, 13),
+                      41000, 9070, "lan-lan", 7, 0);
+    memcpy(copy, buf, len);
+    init_frame(&f, buf, len, 10);
+    CHECK(!nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_LAN));
+    CHECK(memcmp(buf, copy, len) == 0);
+    CHECK(nat_snapshot(entries, 4) == 0);
+    return 0;
+}
+
+static int test_port_exhaustion(void)
+{
+    uint8_t buf[FRAME_MAX], copy[FRAME_MAX];
+    struct br_frame f;
+    struct nat_entry entries[4];
+    size_t len;
+
+    reset_nat();
+    setenv("NAT_PORT_MIN", "41000", 1);
+    setenv("NAT_PORT_MAX", "41001", 1);
+    nat_init();
+    mock_now = 7000;
+
+    len = build_frame(buf, IPPROTO_UDP, H1_IP, SRV_IP, 41000, 9070,
+                      "one", 3, 0);
+    init_frame(&f, buf, len, 10);
+    CHECK(nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    CHECK(rd16(buf + L4_OFF) == 41000);
+
+    len = build_frame(buf, IPPROTO_UDP, H2_IP, SRV_IP, 41000, 9070,
+                      "two", 3, 0);
+    init_frame(&f, buf, len, 10);
+    CHECK(nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    CHECK(rd16(buf + L4_OFF) == 41001);
+
+    /* Range is exhausted: a third mapping fails and leaves the frame intact. */
+    len = build_frame(buf, IPPROTO_UDP, H1_IP, SRV_IP, 41000, 9071,
+                      "three", 5, 0);
+    memcpy(copy, buf, len);
+    init_frame(&f, buf, len, 10);
+    CHECK(!nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    CHECK(memcmp(buf, copy, len) == 0);
+    CHECK(nat_snapshot(entries, 4) == 2);
+    return 0;
+}
+
+static int test_table_full_and_cleanup(void)
+{
+    uint8_t buf[FRAME_MAX], copy[FRAME_MAX];
+    struct br_frame f;
+    struct nat_entry entries[NAT_MAX_ENTRIES];
+    size_t len;
+    int i, n;
+
+    reset_nat();
+    mock_now = 8000;
+    for (i = 0; i < NAT_MAX_ENTRIES; i++) {
+        len = build_frame(buf, IPPROTO_UDP, H1_IP, SRV_IP, 41000,
+                          (uint16_t)(10000 + i), "f", 1, 0);
+        init_frame(&f, buf, len, 10);
+        CHECK(nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    }
+    n = nat_snapshot(entries, NAT_MAX_ENTRIES);
+    CHECK(n == NAT_MAX_ENTRIES);
+
+    /* Table full rejects a new flow without modifying frame or table. */
+    len = build_frame(buf, IPPROTO_UDP, H1_IP, SRV_IP, 41000, 20000,
+                      "full", 4, 0);
+    memcpy(copy, buf, len);
+    init_frame(&f, buf, len, 10);
+    CHECK(!nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    CHECK(memcmp(buf, copy, len) == 0);
+    n = nat_snapshot(entries, NAT_MAX_ENTRIES);
+    CHECK(n == NAT_MAX_ENTRIES);
+
+    /* Once the mappings expire, the full table is cleaned before insertion. */
+    mock_now = 8000 + 5001;
+    len = build_frame(buf, IPPROTO_UDP, H1_IP, SRV_IP, 41000, 20001,
+                      "new", 3, 0);
+    init_frame(&f, buf, len, 10);
+    CHECK(nat_outbound(&f, NAT_ZONE_LAN, NAT_ZONE_WAN));
+    n = nat_snapshot(entries, NAT_MAX_ENTRIES);
+    CHECK(n == 1);
+    return 0;
+}
+
 typedef int (*test_fn)(void);
 
 static int run_test(const char *name, test_fn fn)
@@ -546,6 +643,12 @@ int main(void)
                        test_timeout_releases_port);
     failed += run_test("test_unsupported_proto_drops",
                        test_unsupported_proto_drops);
+    failed += run_test("test_zone_guard_no_nat",
+                       test_zone_guard_no_nat);
+    failed += run_test("test_port_exhaustion",
+                       test_port_exhaustion);
+    failed += run_test("test_table_full_and_cleanup",
+                       test_table_full_and_cleanup);
 
     if (failed != 0) {
         fprintf(stderr, "%d test(s) failed\n", failed);
