@@ -55,6 +55,10 @@ struct neighbor {
 struct route {
     uint32_t network;
     uint32_t mask;
+    /* Egress SVI's VLAN ID. One SVI is keyed by vid, so this identifies the
+     * output interface: l3_svi_for_vid() gets that SVI's MAC/zone,
+     * arp_resolve() runs in that VLAN, and l2_emit() uses it for VLAN
+     * membership/tagging. It is not part of the destination prefix key. */
     uint16_t vid;
     int used;
 };
