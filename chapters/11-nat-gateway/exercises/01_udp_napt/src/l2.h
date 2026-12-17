@@ -1,5 +1,5 @@
-#ifndef BR_PRIVATE_H
-#define BR_PRIVATE_H
+#ifndef L2_H
+#define L2_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -85,6 +85,12 @@ bool port_in_vlan(const struct br_port *p, uint16_t vid);
 bool port_vlan_tagged(const struct br_port *p, uint16_t vid);
 uint64_t now_ms(void);
 
+void l2_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
+                  size_t len);
+void l2_send_vlan(uint16_t vid, const uint8_t *data, size_t len);
+void l2_emit(uint16_t vid, const uint8_t *data, size_t len,
+             const uint8_t *dst_mac);
+
 int l2_learn(uint32_t trace_id, struct br_port *p, const uint8_t *mac,
              uint16_t vid);
 struct br_port *l2_fdb_lookup(uint32_t trace_id, const uint8_t *mac,
@@ -92,4 +98,4 @@ struct br_port *l2_fdb_lookup(uint32_t trace_id, const uint8_t *mac,
 void l2_forward(struct br_frame *f);
 void l2_flood(struct br_frame *f, uint16_t vid);
 
-#endif /* BR_PRIVATE_H */
+#endif /* L2_H */

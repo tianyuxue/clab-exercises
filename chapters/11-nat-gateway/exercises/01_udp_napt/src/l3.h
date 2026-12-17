@@ -1,7 +1,7 @@
 #ifndef L3_H
 #define L3_H
 
-#include "br_private.h"
+#include "l2.h"
 #include "nat.h"
 
 #define ETH_P_IP 0x0800
@@ -77,12 +77,6 @@ void l3_init(void);
 const struct svi *l3_svi_for_vid(uint16_t vid);
 void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac);
 const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip);
-
-void l2_send_port(struct br_port *p, uint16_t vid, const uint8_t *data,
-                  size_t len);
-void l2_send_vlan(uint16_t vid, const uint8_t *data, size_t len);
-void l2_emit(uint16_t vid, const uint8_t *data, size_t len,
-             const uint8_t *dst_mac);
 
 bool switch_dispatch(struct br_frame *f);
 bool l3_handle_frame(struct br_frame *f);

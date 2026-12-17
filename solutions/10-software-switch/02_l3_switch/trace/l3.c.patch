@@ -6,9 +6,9 @@
  #include "l3.h"
 +#include "trace.h"
  
- /* @view l3_init */
- void l3_init(void)
-@@ -48,6 +49,12 @@
+ struct route br_routes[BR_MAX_ROUTES];
+ int br_nroutes;
+@@ -100,6 +101,12 @@
  
      l2_send_port(f->in, f->vid, out, 14 + sizeof(struct arp_hdr));
  
@@ -21,7 +21,7 @@
      return true;
  }
  
-@@ -76,6 +83,10 @@
+@@ -128,6 +135,10 @@
  
      l2_send_vlan(vid, out, 14 + sizeof(struct arp_hdr));
  
@@ -32,7 +32,7 @@
  }
  
  /* Learning is limited to senders inside the VLAN's SVI prefix. This filters
-@@ -117,6 +128,12 @@
+@@ -169,6 +180,12 @@
  
      /* @step arp-reply */
      if (op == 1 && svi != NULL && tpa == svi->ip) {
@@ -45,7 +45,7 @@
          arp_reply(f, req, svi);
          return false; /* keep flooding the request inside the VLAN */
      }
-@@ -139,6 +156,11 @@
+@@ -191,6 +208,11 @@
  
      type = (uint16_t)(((uint16_t)f->data[12] << 8) | f->data[13]);
  
@@ -57,7 +57,7 @@
      /* @step dispatch-arp */
      if (type == ETH_P_ARP)
          return arp_handle(f);
-@@ -174,6 +196,10 @@
+@@ -226,6 +248,10 @@
      }
  
      /* @step l3-ingress */
@@ -68,7 +68,7 @@
      l3_forward(f);
      return true;
  }
-@@ -210,6 +236,12 @@
+@@ -262,6 +288,12 @@
  {
      const uint8_t *mac = neighbor_lookup(vid, ip);
  
@@ -81,7 +81,7 @@
      /* @step neighbor-hit */
      if (mac != NULL) {
          memcpy(mac_out, mac, ETH_ALEN);
-@@ -246,6 +278,7 @@
+@@ -298,6 +330,7 @@
      const struct svi *out_svi;
      uint8_t dst_mac[ETH_ALEN];
      uint32_t dst;
@@ -89,7 +89,7 @@
      uint8_t ihl;
      uint16_t total_len;
  
-@@ -270,12 +303,28 @@
+@@ -322,12 +355,28 @@
      /* @step route */
      route = l3_route_lookup(dst);
  
@@ -118,7 +118,7 @@
          return;
      }
  
-@@ -288,6 +337,7 @@
+@@ -340,6 +389,7 @@
          return;
  
      /* @step rewrite */
@@ -126,7 +126,7 @@
      ip->ttl = (uint8_t)(ip->ttl - 1);
      ip->checksum = 0;
      ip->checksum = htons(l3_checksum(ip));
-@@ -295,6 +345,14 @@
+@@ -347,6 +397,14 @@
      memcpy(f->data, dst_mac, ETH_ALEN);
      memcpy(f->data + 6, out_svi->mac, ETH_ALEN);
  

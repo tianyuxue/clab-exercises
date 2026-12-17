@@ -24,8 +24,9 @@ h1 先把帧发给 VLAN10 的 SVI；交换机查路由、解析 h3 的 MAC、减
 | `l3_checksum()` | RFC 1071 反码和 |
 | `l3_forward()` | 查路由、TTL-1、重算校验和、改写 MAC、发出 |
 
-这一期把二层函数统一成 `l2_` 前缀（`l2_ingress`、`l2_learn`、`l2_forward` 等），行为不变，只让模块职责更清楚；`src/br_fdb.c` 和 `src/br_forward.c` 是改名后的第一题实现，作为框架提供。源 MAC 学习现在由 `src/main.c` 在分流前统一调用 `l2_learn()`，二层转发只负责查表和泛洪。`src/main.c`
-里有 SVI 表、邻居表、`l2_send_vlan()`、`l2_emit()`，以及从 SVI 推导直连路由的 `l3_init()`。
+这一期把二层功能统一收进 `src/l2.c` / `src/l2.h` 模块（`l2_ingress`、`l2_learn`、`l2_forward`、`l2_send_*`、`l2_emit` 等），作为框架提供；源 MAC 学习仍由 `src/main.c` 主循环在分流前调用 `l2_learn()`。
+
+`src/l2.c` 负责端口 VLAN、收包解析/准入、FDB、二层转发和发送；`src/main.c` 只保留拓扑配置、端口打开和主循环；`src/l3.c` 对外提供三层功能，并提供 `l3_init()`、SVI 查找、邻居表和 ARP/IPv4 分流等框架代码。
 
 ## 数据路径
 

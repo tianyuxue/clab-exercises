@@ -9,11 +9,13 @@
 - `l3_checksum()`：RFC 1071 的反码和。
 - `l3_forward()`：查路由、TTL-1、重算校验和、改写源/目的 MAC，再按出口 VLAN 发出。
 
-框架还提供 `l3_init()`（从 SVI 生成直连路由）和 `switch_dispatch()`（ARP / IPv4 分流）。
+框架还提供 `l3_init()`（从 SVI 生成直连路由）、`switch_dispatch()`（ARP / IPv4 分流）、
+`l3_svi_for_vid()` 和邻居表操作。
 
-框架在 `src/main.c` 里提供 SVI 表、路由表、邻居表、`l2_send_port()`、
-`l2_send_vlan()` 和 `l2_emit()`；收包、VLAN 准入、二层转发沿用第一题。源 MAC 由
-`main.c` 在分流前统一调用 `l2_learn()`，二层转发不再重复学习。
+框架在 `src/l2.c` 里提供端口 VLAN、收包/准入、二层转发以及 `l2_send_port()`、
+`l2_send_vlan()`、`l2_emit()`；`src/main.c` 只保留拓扑配置、端口打开和主循环；源 MAC 由
+主循环在分流前统一调用 `l2_learn()`，二层转发不再重复学习。路由表和邻居表定义在
+`src/l3.c`。
 
 `src/l3.c` 是纯答案，不含 trace；`verify.sh` 和视频代码视图都使用它。动画/调试需要的
 trace 事件在 `trace/l3.c.patch` 里，抓 trace 时在副本上应用：

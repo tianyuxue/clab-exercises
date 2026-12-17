@@ -4,6 +4,59 @@
 #include "l3.h"
 #include "trace.h"
 
+struct route br_routes[BR_MAX_ROUTES];
+int br_nroutes;
+
+struct neighbor neighbor_table[BR_MAX_NEIGH];
+
+/* @view svi_lookup */
+const struct svi *l3_svi_for_vid(uint16_t vid)
+{
+    int i;
+
+    for (i = 0; i < br_nsvis; i++) {
+        if (br_svis[i].vid == vid)
+            return &br_svis[i];
+    }
+    return NULL;
+}
+/* @endview */
+
+void neighbor_update(uint16_t vid, uint32_t ip, const uint8_t *mac)
+{
+    int free_slot = -1;
+    int i;
+
+    for (i = 0; i < BR_MAX_NEIGH; i++) {
+        if (neighbor_table[i].used && neighbor_table[i].vid == vid &&
+            neighbor_table[i].ip == ip) {
+            memcpy(neighbor_table[i].mac, mac, ETH_ALEN);
+            return;
+        }
+        if (!neighbor_table[i].used && free_slot < 0)
+            free_slot = i;
+    }
+    if (free_slot < 0)
+        free_slot = 0;
+    neighbor_table[free_slot].used = 1;
+    neighbor_table[free_slot].vid = vid;
+    neighbor_table[free_slot].ip = ip;
+    memcpy(neighbor_table[free_slot].mac, mac, ETH_ALEN);
+}
+
+const uint8_t *neighbor_lookup(uint16_t vid, uint32_t ip)
+{
+    int i;
+
+    for (i = 0; i < BR_MAX_NEIGH; i++) {
+        if (neighbor_table[i].used && neighbor_table[i].vid == vid &&
+            neighbor_table[i].ip == ip)
+            return neighbor_table[i].mac;
+    }
+    return NULL;
+}
+
+
 /* @view l3_init */
 void l3_init(void)
 {
