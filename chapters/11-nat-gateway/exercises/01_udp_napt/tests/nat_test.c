@@ -57,31 +57,6 @@ const struct svi *l3_svi_for_vid(uint16_t vid)
         }                                                                   \
     } while (0)
 
-static uint16_t rd16(const uint8_t *p)
-{
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-
-static uint32_t rd32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
-static void wr16(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xff);
-}
-
-static void wr32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)((v >> 16) & 0xff);
-    p[2] = (uint8_t)((v >> 8) & 0xff);
-    p[3] = (uint8_t)(v & 0xff);
-}
-
 static uint32_t sum_bytes(uint32_t sum, const uint8_t *p, size_t n)
 {
     size_t i = 0;

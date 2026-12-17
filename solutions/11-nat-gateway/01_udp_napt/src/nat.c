@@ -21,36 +21,6 @@ static int orig_buckets[NAT_HASH_BUCKETS];
 static int reply_buckets[NAT_HASH_BUCKETS];
 static struct nat_config nat_cfg;
 
-struct nat_packet {
-    struct ipv4_hdr *ip;
-    uint8_t *udp;
-    struct flow_tuple tuple;
-};
-
-static uint16_t rd16(const uint8_t *p)
-{
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
-
-static uint32_t rd32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
-static void wr16(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xff);
-}
-
-static void wr32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)((v >> 16) & 0xff);
-    p[2] = (uint8_t)((v >> 8) & 0xff);
-    p[3] = (uint8_t)(v & 0xff);
-}
 
 static bool tuple_equal(const struct flow_tuple *a, const struct flow_tuple *b)
 {
@@ -341,72 +311,20 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
 }
 /* @endview */
 
-static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt)
-{
-    const uint8_t *ip_bytes;
-    uint8_t ver_ihl;
-    uint8_t ihl;
-    uint8_t proto;
-    uint16_t total_len;
-    uint16_t frag_off;
-    uint16_t udp_len;
-    uint8_t *udp;
-
-    if (f == NULL || f->data == NULL ||
-        f->len < ETH_HLEN + sizeof(struct ipv4_hdr)) {
-        return false;
-    }
-
-    ip_bytes = f->data + ETH_HLEN;
-    ver_ihl = ip_bytes[0];
-    if ((ver_ihl >> 4) != 4) {
-        return false;
-    }
-    ihl = (uint8_t)(ver_ihl & 0x0f);
-    total_len = rd16(ip_bytes + 2);
-    if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
-        f->len < (size_t)ETH_HLEN + total_len) {
-        return false;
-    }
-
-    frag_off = rd16(ip_bytes + 6);
-    if ((frag_off & 0x3fff) != 0) {
-        return false;
-    }
-
-    proto = ip_bytes[9];
-    if (proto != IPPROTO_UDP) {
-        return false;
-    }
-
-    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN) {
-        return false;
-    }
-    udp = f->data + ETH_HLEN + (size_t)ihl * 4;
-    udp_len = rd16(udp + 4);
-    if (udp_len < UDP_HLEN ||
-        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4))) {
-        return false;
-    }
-
-    pkt->ip = (struct ipv4_hdr *)ip_bytes;
-    pkt->udp = udp;
-    pkt->tuple.proto = proto;
-    pkt->tuple.src_ip = rd32(ip_bytes + 12);
-    pkt->tuple.dst_ip = rd32(ip_bytes + 16);
-    pkt->tuple.src_port = rd16(udp);
-    pkt->tuple.dst_port = rd16(udp + 2);
-    return true;
-}
-
 /* @view nat_outbound */
 bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
                   enum nat_zone out_zone)
 {
-    struct nat_packet pkt;
     const struct svi *wan;
     struct nat_entry *e = NULL;
     struct flow_tuple original;
+    const uint8_t *ip_bytes;
+    uint8_t ver_ihl;
+    uint8_t ihl;
+    uint16_t total_len;
+    uint16_t frag_off;
+    uint16_t udp_len;
+    uint8_t *udp;
     uint16_t port = 0;
     uint64_t now;
     bool hit;
@@ -415,13 +333,38 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 
     if (in_zone != NAT_ZONE_LAN || out_zone != NAT_ZONE_WAN)
         return false;
-    if (f == NULL || f->data == NULL)
+    if (f == NULL || f->data == NULL ||
+        f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
         return false;
 
     /* @step nat-parse */
-    if (!parse_udp_frame(f, &pkt))
+    ip_bytes = f->data + ETH_HLEN;
+    ver_ihl = ip_bytes[0];
+    if ((ver_ihl >> 4) != 4)
         return false;
-    original = pkt.tuple;
+    ihl = (uint8_t)(ver_ihl & 0x0f);
+    total_len = rd16(ip_bytes + 2);
+    if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
+        f->len < (size_t)ETH_HLEN + total_len)
+        return false;
+    frag_off = rd16(ip_bytes + 6);
+    if ((frag_off & 0x3fff) != 0)
+        return false;
+    if (ip_bytes[9] != IPPROTO_UDP)
+        return false;
+    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
+        return false;
+    udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+    udp_len = rd16(udp + 4);
+    if (udp_len < UDP_HLEN ||
+        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
+        return false;
+
+    original.proto = IPPROTO_UDP;
+    original.src_ip = rd32(ip_bytes + 12);
+    original.dst_ip = rd32(ip_bytes + 16);
+    original.src_port = rd16(udp);
+    original.dst_port = rd16(udp + 2);
     now = now_ms();
 
     hit = nat_lookup_outbound(&original, &e);
@@ -472,18 +415,51 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 /* @view nat_inbound */
 bool nat_inbound(struct br_frame *f)
 {
-    struct nat_packet pkt;
     struct nat_entry *e;
+    struct flow_tuple reply;
+    const uint8_t *ip_bytes;
+    uint8_t ver_ihl;
+    uint8_t ihl;
+    uint16_t total_len;
+    uint16_t frag_off;
+    uint16_t udp_len;
+    uint8_t *udp;
 
-    if (f == NULL || f->data == NULL)
+    if (f == NULL || f->data == NULL ||
+        f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
         return false;
 
     /* @step nat-inbound-parse */
-    if (!parse_udp_frame(f, &pkt))
+    ip_bytes = f->data + ETH_HLEN;
+    ver_ihl = ip_bytes[0];
+    if ((ver_ihl >> 4) != 4)
+        return false;
+    ihl = (uint8_t)(ver_ihl & 0x0f);
+    total_len = rd16(ip_bytes + 2);
+    if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
+        f->len < (size_t)ETH_HLEN + total_len)
+        return false;
+    frag_off = rd16(ip_bytes + 6);
+    if ((frag_off & 0x3fff) != 0)
+        return false;
+    if (ip_bytes[9] != IPPROTO_UDP)
+        return false;
+    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
+        return false;
+    udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+    udp_len = rd16(udp + 4);
+    if (udp_len < UDP_HLEN ||
+        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
         return false;
 
+    reply.proto = IPPROTO_UDP;
+    reply.src_ip = rd32(ip_bytes + 12);
+    reply.dst_ip = rd32(ip_bytes + 16);
+    reply.src_port = rd16(udp);
+    reply.dst_port = rd16(udp + 2);
+
     /* @step nat-inbound-lookup */
-    e = nat_lookup_reply(&pkt.tuple);
+    e = nat_lookup_reply(&reply);
     if (e == NULL)
         return false;
     /* @step nat-inbound-reverse */

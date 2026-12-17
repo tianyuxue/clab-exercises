@@ -20,9 +20,9 @@
  
  #define ETH_HLEN 14
  #define UDP_HLEN 8
-@@ -52,6 +60,49 @@
-     p[3] = (uint8_t)(v & 0xff);
- }
+@@ -22,6 +30,49 @@
+ static struct nat_config nat_cfg;
+ 
  
 +static void fmt_ip(uint32_t ip, char *buf, size_t cap)
 +{
@@ -70,7 +70,7 @@
  static bool tuple_equal(const struct flow_tuple *a, const struct flow_tuple *b)
  {
      return a->proto == b->proto &&
-@@ -131,18 +182,28 @@
+@@ -101,18 +152,28 @@
      e->next_reply = -1;
  }
  
@@ -102,7 +102,7 @@
      }
  }
  
-@@ -244,7 +305,7 @@
+@@ -214,7 +275,7 @@
              continue;
          }
          if (e->expires_at_ms <= now) {
@@ -111,7 +111,7 @@
              idx = next;
              continue;
          }
-@@ -278,7 +339,7 @@
+@@ -248,7 +309,7 @@
              continue;
          }
          if (e->expires_at_ms <= now) {
@@ -120,7 +120,7 @@
              idx = next;
              continue;
          }
-@@ -321,7 +382,7 @@
+@@ -291,7 +352,7 @@
          return false;
  
      /* Reclaim timed-out mappings before checking port ownership. */
@@ -129,83 +129,63 @@
  
      /* @step nat-port-preferred */
      if (preferred >= nat_cfg.port_min && preferred <= nat_cfg.port_max &&
-@@ -341,7 +402,8 @@
- }
- /* @endview */
+@@ -333,32 +394,47 @@
  
--static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt)
-+static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt,
-+                            const char **reason)
- {
-     const uint8_t *ip_bytes;
-     uint8_t ver_ihl;
-@@ -352,40 +414,48 @@
-     uint16_t udp_len;
-     uint8_t *udp;
- 
-+    *reason = NULL;
-     if (f == NULL || f->data == NULL ||
-         f->len < ETH_HLEN + sizeof(struct ipv4_hdr)) {
-+        *reason = "malformed";
+     if (in_zone != NAT_ZONE_LAN || out_zone != NAT_ZONE_WAN)
          return false;
-     }
- 
-     ip_bytes = f->data + ETH_HLEN;
-     ver_ihl = ip_bytes[0];
-     if ((ver_ihl >> 4) != 4) {
-+        *reason = "malformed";
-         return false;
-     }
-     ihl = (uint8_t)(ver_ihl & 0x0f);
-     total_len = rd16(ip_bytes + 2);
-     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
-         f->len < (size_t)ETH_HLEN + total_len) {
-+        *reason = "malformed";
-         return false;
-     }
- 
-     frag_off = rd16(ip_bytes + 6);
-     if ((frag_off & 0x3fff) != 0) {
-+        *reason = "fragment";
-         return false;
-     }
- 
-     proto = ip_bytes[9];
-     if (proto != IPPROTO_UDP) {
-+        *reason = "unsupported_proto";
-         return false;
-     }
- 
-     if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN) {
-+        *reason = "malformed";
-         return false;
-     }
-     udp = f->data + ETH_HLEN + (size_t)ihl * 4;
-     udp_len = rd16(udp + 4);
-     if (udp_len < UDP_HLEN ||
-         udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4))) {
-+        *reason = "malformed";
-         return false;
-     }
- 
-@@ -404,6 +474,7 @@
-                   enum nat_zone out_zone)
- {
-     struct nat_packet pkt;
-+    const char *reason = NULL;
-     const struct svi *wan;
-     struct nat_entry *e = NULL;
-     struct flow_tuple original;
-@@ -419,12 +490,21 @@
+-    if (f == NULL || f->data == NULL ||
+-        f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
++    if (f == NULL || f->data == NULL)
          return false;
  
      /* @step nat-parse */
--    if (!parse_udp_frame(f, &pkt))
-+    if (!parse_udp_frame(f, &pkt, &reason)) {
-+        trace_drop(f->id, "out", reason != NULL ? reason : "malformed");
++    if (f->len < ETH_HLEN + sizeof(struct ipv4_hdr)) {
++        trace_drop(f->id, "out", "malformed");
++        return false;
++    }
+     ip_bytes = f->data + ETH_HLEN;
+     ver_ihl = ip_bytes[0];
+-    if ((ver_ihl >> 4) != 4)
++    if ((ver_ihl >> 4) != 4) {
++        trace_drop(f->id, "out", "malformed");
          return false;
 +    }
-     original = pkt.tuple;
+     ihl = (uint8_t)(ver_ihl & 0x0f);
+     total_len = rd16(ip_bytes + 2);
+     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
+-        f->len < (size_t)ETH_HLEN + total_len)
++        f->len < (size_t)ETH_HLEN + total_len) {
++        trace_drop(f->id, "out", "malformed");
+         return false;
++    }
+     frag_off = rd16(ip_bytes + 6);
+-    if ((frag_off & 0x3fff) != 0)
++    if ((frag_off & 0x3fff) != 0) {
++        trace_drop(f->id, "out", "fragment");
+         return false;
+-    if (ip_bytes[9] != IPPROTO_UDP)
++    }
++    if (ip_bytes[9] != IPPROTO_UDP) {
++        trace_drop(f->id, "out", "unsupported_proto");
+         return false;
+-    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
++    }
++    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN) {
++        trace_drop(f->id, "out", "malformed");
+         return false;
++    }
+     udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+     udp_len = rd16(udp + 4);
+     if (udp_len < UDP_HLEN ||
+-        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
++        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4))) {
++        trace_drop(f->id, "out", "malformed");
+         return false;
++    }
+ 
+     original.proto = IPPROTO_UDP;
+     original.src_ip = rd32(ip_bytes + 12);
+@@ -368,6 +444,13 @@
      now = now_ms();
  
      hit = nat_lookup_outbound(&original, &e);
@@ -219,7 +199,7 @@
  
      if (hit) {
          /* @step nat-outbound-hit */
-@@ -434,21 +514,37 @@
+@@ -377,21 +460,37 @@
  
      /* @step nat-create */
      wan = l3_svi_for_vid(NAT_WAN_VID);
@@ -261,7 +241,7 @@
  
      e = &nat_entries[slot];
      memset(e, 0, sizeof(*e));
-@@ -464,6 +560,15 @@
+@@ -407,6 +506,15 @@
      /* @step nat-insert */
      insert_entry(slot);
  
@@ -277,32 +257,74 @@
      nat_snat(f, e);
      return true;
  }
-@@ -473,18 +578,31 @@
- bool nat_inbound(struct br_frame *f)
- {
-     struct nat_packet pkt;
-+    const char *reason = NULL;
-     struct nat_entry *e;
+@@ -424,33 +532,49 @@
+     uint16_t frag_off;
+     uint16_t udp_len;
+     uint8_t *udp;
 +    bool hit;
  
-     if (f == NULL || f->data == NULL)
+-    if (f == NULL || f->data == NULL ||
+-        f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
++    if (f == NULL || f->data == NULL)
          return false;
  
      /* @step nat-inbound-parse */
--    if (!parse_udp_frame(f, &pkt))
-+    if (!parse_udp_frame(f, &pkt, &reason)) {
-+        trace_drop(f->id, "in", reason != NULL ? reason : "malformed");
++    if (f->len < ETH_HLEN + sizeof(struct ipv4_hdr)) {
++        trace_drop(f->id, "in", "malformed");
++        return false;
++    }
+     ip_bytes = f->data + ETH_HLEN;
+     ver_ihl = ip_bytes[0];
+-    if ((ver_ihl >> 4) != 4)
++    if ((ver_ihl >> 4) != 4) {
++        trace_drop(f->id, "in", "malformed");
+         return false;
++    }
+     ihl = (uint8_t)(ver_ihl & 0x0f);
+     total_len = rd16(ip_bytes + 2);
+     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
+-        f->len < (size_t)ETH_HLEN + total_len)
++        f->len < (size_t)ETH_HLEN + total_len) {
++        trace_drop(f->id, "in", "malformed");
+         return false;
++    }
+     frag_off = rd16(ip_bytes + 6);
+-    if ((frag_off & 0x3fff) != 0)
++    if ((frag_off & 0x3fff) != 0) {
++        trace_drop(f->id, "in", "fragment");
+         return false;
+-    if (ip_bytes[9] != IPPROTO_UDP)
++    }
++    if (ip_bytes[9] != IPPROTO_UDP) {
++        trace_drop(f->id, "in", "unsupported_proto");
+         return false;
+-    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
++    }
++    if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN) {
++        trace_drop(f->id, "in", "malformed");
+         return false;
++    }
+     udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+     udp_len = rd16(udp + 4);
+     if (udp_len < UDP_HLEN ||
+-        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
++        udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4))) {
++        trace_drop(f->id, "in", "malformed");
          return false;
 +    }
  
+     reply.proto = IPPROTO_UDP;
+     reply.src_ip = rd32(ip_bytes + 12);
+@@ -460,7 +584,16 @@
+ 
      /* @step nat-inbound-lookup */
-     e = nat_lookup_reply(&pkt.tuple);
+     e = nat_lookup_reply(&reply);
 -    if (e == NULL)
 +    hit = e != NULL;
 +    /* Trace (animation/debug only; not required in the answer). */
 +    trace_event("nat_inbound_lookup", "nat-inbound");
 +    trace_field_int("id", (long long)f->id);
-+    trace_tuple_field("tuple", &pkt.tuple);
++    trace_tuple_field("tuple", &reply);
 +    trace_field_bool("hit", hit);
 +    trace_field_str("reason", hit ? "ok" : "no_mapping");
 +    trace_commit();
@@ -311,7 +333,7 @@
          return false;
      /* @step nat-inbound-reverse */
      nat_reverse(f, e);
-@@ -554,6 +672,13 @@
+@@ -530,6 +663,13 @@
      /* @step nat-checksum */
      update_udp_checksum(ip, udp);
  
@@ -325,7 +347,7 @@
  }
  /* @endview */
  
-@@ -563,6 +688,8 @@
+@@ -539,6 +679,8 @@
      uint8_t *ip;
      uint8_t *udp;
      uint8_t ihl;
@@ -334,7 +356,7 @@
  
      if (f == NULL || f->data == NULL || e == NULL ||
          f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
-@@ -580,6 +707,15 @@
+@@ -556,6 +698,15 @@
      /* @step nat-checksum */
      update_udp_checksum(ip, udp);
  
@@ -350,7 +372,7 @@
  }
  /* @endview */
  
-@@ -587,7 +723,7 @@
+@@ -563,7 +714,7 @@
  void nat_age(uint64_t now)
  {
      /* @step nat-expire-scan */
