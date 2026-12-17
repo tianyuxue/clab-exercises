@@ -19,8 +19,8 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 `src/nat.c` 已经改造成统一处理 UDP/TCP 的 NAT 层，学员不需要修改：
 
 - `nat_outbound()` 解析 IPv4 + UDP/TCP，查 `ct_lookup_original()`；未命中时 UDP 直接建
-  `CT_UDP`，TCP 只允许初始 SYN（`SYN=1 && ACK=0 && RST=0 && FIN=0`）建 `CT_NEW`，否则丢弃并
-  trace `ct_syn_required`；新建时分配条目和公网端口、填写 `original` / `reply` / `nat`，调用
+  `CT_UDP`，TCP 只允许初始 SYN（`SYN=1 && ACK=0 && RST=0 && FIN=0`）建 `CT_NEW`，否则丢弃；
+  新建时分配条目和公网端口、填写 `original` / `reply` / `nat`，调用
   `ct_insert()` 和 `ct_update()` 初始化计时；命中时先 `ct_update()` 再 `nat_snat()`。
 - `nat_inbound()` 解析 IPv4 + UDP/TCP，按完整的 `reply` 五元组调用 `ct_lookup_reply()`；命中后
   先 `ct_update()` 再 `nat_reverse()`，未命中返回 `false`，由 `l3_handle_frame()` 决定本机消费
@@ -47,15 +47,15 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 | `ct_remove()` | 从两个哈希链同时摘除，`used = 0`，重置 next 指针；对未插入的保留条目也要安全 |
 | `ct_update()` | UDP 只刷新时间；TCP 按 flags 更新状态和两个方向的 FIN 位，再刷新 `last_seen_ms` / `expires_at_ms`；状态或 FIN 位变化返回 `true` |
 | `ct_timeout_ms()` | 按协议/状态返回毫秒超时 |
-| `ct_expire()` | 扫描 `used && expires_at_ms <= now_ms` 的条目：emit `ct_expire`，`ct_remove()`，emit `ct_destroy` |
+| `ct_expire()` | 扫描 `used && expires_at_ms <= now_ms` 的条目并调用 `ct_remove()` |
 | `ct_snapshot()` | 按池顺序导出 `used` 条目，供测试和调试使用（接口没有 `now` 参数，过期条目由 `ct_expire()` 回收） |
 
 ## 数据结构与双索引
 
 - 固定条目池 `ct_entries[CT_MAX_ENTRIES]`（256），两个桶数组
   `orig_buckets[CT_HASH_BUCKETS]` 和 `reply_buckets[CT_HASH_BUCKETS]`（64），桶头存条目下标，
-  `-1` 表示空。`ct_entries` 定义在 `conntrack.c` 中并在 `conntrack.h` 声明，框架用池下标 +
-  1 作为稳定的 trace `entry_id`。
+  `-1` 表示空。`ct_entries` 定义在 `conntrack.c` 中并在 `conntrack.h` 声明；池下标 + 1
+  可作为参考实现和工具的稳定 `entry_id`。
 - 每个条目用 `next_orig` / `next_reply` 同时挂在两条哈希链上。删除、过期或新建失败释放时
   **必须同时从两个索引摘除**，否则反向查表会命中残留条目，公网端口也会泄漏。
 - `original` 是出方向 SNAT 前的完整五元组：`(proto, 内网源 IP:源端口, 远端目的 IP:目的端口)`。
@@ -100,17 +100,11 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 框架里的 `nat_init()` 读取 `NAT_PORT_MIN` / `NAT_PORT_MAX` 供端口分配使用；它也会解析
 `NAT_UDP_TIMEOUT_SEC`，但 UDP 超时以 `ct_init()` 的配置为准。
 
-## Trace 约定
+## Trace（动画/参考实现）
 
-`nat.c` 产生 `ct_lookup`（`dir=orig|reply`, `tuple`, `hit`, `entry_id`）、`ct_create`
-（`entry_id`, `proto`, `original`, `reply`, `public_ip`, `public_port`, `state`）、`ct_state`
-（`old_state`, `new_state`, `original_fin_seen`, `reply_fin_seen`）以及 `nat_alloc` /
-`nat_translate` / `nat_drop`。
-
-`ct_expire()` 负责产生：
-
-- `ct_expire`：`entry_id`（池下标 + 1）、`proto`、`tuple`（`proto:src_ip:src_port->dst_ip:dst_port`）、`reason="timeout"`；
-- `ct_destroy`：`entry_id`、`reason="timeout"`，在从两个索引摘除并释放后产生。
+`--trace` 和 `/tmp/trace.jsonl` 由框架与参考实现输出，用于动画和调试。学员实现
+`conntrack.c` 时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现的 trace
+约定见 `solutions/11-nat-gateway/02_tcp_conntrack/README.md`。
 
 ## 常见坑
 
@@ -130,14 +124,14 @@ make                    # 构建 nat-gateway
 sh tests/run.sh         # C 单元测试：双索引、UDP 刷新、TCP 状态机、RST、过期、超时表
 ```
 
-`clablings` 会构建并下发到 `sw`，以实验超时环境变量和端口范围 41000–41999 启动，trace 在
-`/tmp/trace.jsonl`，日志在 `/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` …
-`/tmp/eth4.pcap`。
+`clablings` 会构建并下发到 `sw`，以实验超时环境变量和端口范围 41000–41999 启动，日志在
+`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。参考实现还会写
+`/tmp/trace.jsonl`，学员代码可以忽略。
 
 手动观察：
 
 ```sh
-# 查看 Conntrack 事件
+# 查看参考实现的 Conntrack trace 事件（可选）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"ct_(lookup|create|state|expire|destroy)\"" /tmp/trace.jsonl'
 
 # 查看 WAN 侧 TCP 转换
@@ -158,8 +152,7 @@ print(s.recv(4096)); s.close()'
 ```
 
 集成断言覆盖：`conntrack.c` sentinel、TCP 三次握手与 echo、WAN/LAN pcap 五元组和 IPv4/TCP
-校验和、trace `ct_create`/`ct_state`/双向 lookup 同一 `entry_id`、双向数据保持
-`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、
-孤立 ACK/FIN/RST/SYN-ACK 被丢弃（`ct_syn_required`）且不建表、同源端口重传 SYN 复用同一
-表项和公网端口、UDP 回包/并发/超时回归、同源端口 TCP 并发（源端口 41000）分配
-41000/41001 不串包，以及 trace 泄漏和异常丢包检查。
+校验和、双向数据保持连接、FIN 双向关闭与等待回收、RST 超时与源端口复用、孤立
+ACK/FIN/RST/SYN-ACK 发送回归、同源端口重传 SYN 共用同一个公网端口、UDP 回包/并发/超时
+回归、同源端口 TCP 并发（源端口 41000）分配 41000/41001 不串包。`tests/run.sh` 的 C 单测
+覆盖双索引、TCP 状态机、RST、过期和超时表。判分不要求 trace。

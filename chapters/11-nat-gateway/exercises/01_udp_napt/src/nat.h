@@ -20,8 +20,8 @@ enum nat_zone {
 };
 
 /*
- * Complete five-tuple in host byte order. All comparisons, hashing and trace
- * formatting use this single tuple representation.
+ * Complete five-tuple in host byte order. All comparisons and hashing use
+ * this single tuple representation.
  */
 /* @view flow_tuple */
 struct flow_tuple {

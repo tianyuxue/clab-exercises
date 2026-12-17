@@ -46,7 +46,7 @@
 
 ```sh
 cd solutions/11-nat-gateway/02_tcp_conntrack
-./verify.sh              # lint + 覆盖答案 + clablings test（27 条断言）+ 还原
+./verify.sh              # lint + 覆盖答案 + clablings test（20 条断言）+ 还原
 ./verify.sh --negative   # 骨架必须失败，答案必须通过
 ./verify.sh --keep       # 只覆盖答案并打印手动命令
 ./verify.sh --lint-only  # 只跑 clablings lint
@@ -62,13 +62,11 @@ make && sh tests/run.sh  # 输出 conntrack test ok；骨架输出 7 test(s) fai
 ```
 
 集成断言覆盖：`conntrack.c` sentinel、TCP 三次握手与 echo、WAN/LAN pcap 五元组和 IPv4/TCP
-校验和、trace `ct_create`/`ct_state`/双向 lookup 同一 `entry_id`、双向数据保持
-`CT_ESTABLISHED`、FIN 双向关闭到 `CT_CLOSED` 与回收、RST 到 `CT_RESET` 与源端口复用、
-孤立 ACK/FIN/RST/SYN-ACK 被丢弃（`nat_drop reason=ct_syn_required`，无 `nat_alloc`/
-`ct_create`）、同源端口连续两次 SYN 只建一条表项且回包命中同一 `entry_id`/公网端口（pcap
-在 LAN 和 WAN 两侧都看到两个 SYN）、UDP 回包/并发/超时回归、同源端口 TCP 并发分配
-41000/41001 不串包，以及 trace 泄漏和异常丢包检查；trace 事件 `ct_lookup`、`ct_create`、
-`ct_state`、`ct_expire`、`ct_destroy` 均被断言命中。
+校验和、双向数据保持连接、FIN 双向关闭与等待回收、RST 超时与源端口复用、孤立
+ACK/FIN/RST/SYN-ACK 发送后未发往 WAN、同源端口连续两次 SYN 共用同一个公网端口、UDP
+回包/并发/超时回归、同源端口 TCP 并发分配 41000/41001 不串包。判分不检查 trace；
+`tests/run.sh` 的 C 单元测试覆盖双索引、TCP 状态机、RST、过期和超时表。参考实现的 trace
+仍保留给动画与调试。
 
 手动观察（先 `./verify.sh --keep`，再按练习 README 启动拓扑；或用 `clablings run`）：
 
@@ -95,6 +93,9 @@ print(s.recv(4096)); s.close()'
 
 ## 负向校准结果
 
+> 注：下列记录包含移除 trace 断言之前的历史校准；当前练习判分不再检查 trace，
+> FIN/RST 等状态机回归由 `tests/run.sh` 的 C 单元测试覆盖。
+
 以下每项只临时注入一处缺陷，运行对应用例确认失败，然后恢复参考实现并核对文件哈希。
 `conntrack.c` 参考基线 SHA-256：
 `6afd43f187938b8ab3d724f7b0e08105494cf01f78a8001bbe1978c300f22074`；练习骨架
@@ -118,11 +119,9 @@ print(s.recv(4096)); s.close()'
   LAN→LAN 误 SNAT 等框架/第一期条目在第一期 `solutions/11-nat-gateway/01_udp_napt/README.md`
   的负向校准中记录；第二期回归继续覆盖 UDP 路径（上表第 5、6 项）。
 - 孤立/非初始 TCP 报文：集成断言在 h1 用 raw socket 发送 ACK/FIN/RST/SYN-ACK 四个孤立
-  报文，校验 `nat_drop reason=ct_syn_required` 且没有 `nat_alloc`/`ct_create`；因此该行为
-  有端到端 trace 证据。
+  报文，并在 WAN pcap 确认它们没有被 SNAT 后转发；框架 `nat.c` 负责丢弃非初始 SYN。
 - 重传 SYN：单元测试 `test_syn_retransmit_keeps_entry` 验证 `ct_lookup_original()` 命中
   同一 `CT_NEW` 表项且不新建第二条；集成断言用 raw socket 从同一源端口连续发送两次 SYN，
-  校验同一 `original` 只有一次 `ct_create`、lookup 出现 miss→hit 且 `entry_id` 一致，且
-  LAN/WAN pcap 中各有两个 SYN、WAN 源端口相同。
-- 表满/端口耗尽：由框架 `nat.c` 的 `table_full`/`port_exhausted` 路径和 trace 泄漏检查
-  防护，但当前集成断言未构造表满或端口范围耗尽的场景（属于框架路径，不在学员修改范围）。
+  检查 LAN/WAN pcap 中各有两个 SYN 且 WAN 公网源端口相同。
+- 表满/端口耗尽：由框架 `nat.c` 的 `table_full`/`port_exhausted` 路径防护；当前集成断言
+  未构造表满或端口范围耗尽的场景（属于框架路径，不在学员修改范围）。

@@ -46,7 +46,7 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
   比较必须逐字段完整比较，不能只按公网端口查表，否则伪造源地址/源端口也能命中。
 - 哈希可用对 tuple 各字段固定顺序做的 FNV-1a；比较逐字段完整相等。
 - 查表时按 `now_ms()` 做惰性过期；主循环每轮还调用 `nat_age(now_ms())`。
-- 表满时先清理过期条目；仍然满就拒绝新建并 trace，不淘汰活动条目。
+- 表满时先清理过期条目；仍然满就拒绝新建并丢弃，不淘汰活动条目。
 
 ## 端口分配规则
 
@@ -55,7 +55,7 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
   否则从 `port_min` 到 `port_max` 顺序找第一个空闲端口。
 - 不做随机分配、不动态扩范围、不做 EIM 跨远端复用。同一内网源端口访问不同
   远端会得到不同公网端口。
-- 找不到端口：拒绝新建并 trace `nat_alloc ok=false reason=port_exhausted`，丢弃当前包。
+- 找不到端口：拒绝新建并丢弃当前包。
 - 端口回收只能发生在条目过期/删除并同时从两个索引摘除之后。
 
 ## 校验和规则
@@ -66,23 +66,13 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
   出方向和入方向都要遵守。
 - NAT 不负责 IPv4 头校验和；`l3_forward()` 在 NAT 和 TTL 递减全部完成后统一计算一次。
 - 只支持标准 IPv4 头（`ihl >= 5`，按 `ihl * 4` 定位传输层）和 UDP；分片、畸形包、
-  非 UDP（例如 TCP）在出方向返回 `false` 并 trace 对应原因。
+  非 UDP（例如 TCP）在出方向返回 `false` 并丢弃。
 
-## Trace 约定
+## Trace（动画/参考实现）
 
-`--trace` 输出 JSONL，每条事件都有公共字段 `seq/t_us/ev/code`；`nat.c` 需要按下列时机和字段调用 trace：
-
-| 事件 `ev` | 关键字段 | 触发点 |
-|---|---|---|
-| `nat_outbound_lookup` | `id`, `dir`（`out`）, `tuple`, `hit` | 出方向正向查表后 |
-| `nat_alloc` | `id`, `proto`, `requested_port`, `public_ip`, `allocated_port`, `ok`, `reason` | 端口分配后（成功 `reason="ok"`；耗尽 `ok=false reason="port_exhausted"`） |
-| `nat_insert` | `id`, `entry_id`, `original`, `translated`, `public_port`（整数） | 新建并插入正反向索引后 |
-| `nat_translate` | `id`, `dir`（`out` / `in`）, `tuple_before`, `tuple_after` | `nat_snat()` / `nat_reverse()` 改写后 |
-| `nat_inbound_lookup` | `id`, `tuple`, `hit`, `reason` | WAN 入方向反向查表后（未命中 `reason="no_mapping"`） |
-| `nat_expire` | `entry_id`, `proto`, `tuple`, `reason` | 条目过期删除前后（`reason="timeout"`） |
-| `nat_drop` | `id`, `dir`, `reason` | 丢包时，`reason` 取 `unsupported_proto` / `fragment` / `malformed` / `no_mapping` / `port_exhausted` / `table_full` |
-
-`tuple` 使用 `proto:src_ip:src_port->dst_ip:dst_port` 字符串，IP 为点分十进制；`entry_id` 是条目池下标 + 1。trace 只是观测输出，不改变数据面行为；集成断言会检查查表命中/未命中、成功分配、出/入方向改写、插入和超时回收等事件字段。
+`--trace` 和 `/tmp/trace.jsonl` 由框架与参考实现输出，用于动画和调试。学员实现 `nat.c`
+时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现的事件约定见
+`solutions/11-nat-gateway/01_udp_napt/README.md`。
 
 ## 常见坑
 
@@ -107,14 +97,14 @@ sh tests/run.sh         # C 单元测试：端口保留/冲突、校验和 0、�
 ```
 
 `clablings` 会构建并下发到 `sw`，以
-`NAT_UDP_TIMEOUT_SEC=5 NAT_PORT_MIN=41000 NAT_PORT_MAX=41999` 启动，trace 在
-`/tmp/trace.jsonl`，日志在 `/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` …
-`/tmp/eth4.pcap`。
+`NAT_UDP_TIMEOUT_SEC=5 NAT_PORT_MIN=41000 NAT_PORT_MAX=41999` 启动，日志在
+`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。参考实现还会写
+`/tmp/trace.jsonl`，学员代码可以忽略。
 
 手动观察：
 
 ```sh
-# 查看 trace 中的 NAT 事件
+# 查看参考实现的 NAT trace 事件（可选）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"nat_(insert|translate|expire|drop|alloc)\"" /tmp/trace.jsonl'
 
 # 在 WAN 口看源地址/端口转换
@@ -136,4 +126,4 @@ print(s.recvfrom(4096)[0])'
 
 集成断言覆盖：`nat.c` sentinel、h1 UDP echo、eth1/eth3 出向 pcap、回程 pcap、
 tshark 校验和、h1/h2 同源端口并发、超时回收与端口复用、h1↔h3 跨 VLAN LAN → LAN
-回归，以及 trace 事件字段和异常检查。
+回归。判分不要求 trace。

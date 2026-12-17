@@ -3,7 +3,6 @@
 
 #include "l3.h"
 #include "nat.h"
-#include "trace.h"
 
 /* @view nat_init */
 void nat_init(void)
@@ -24,8 +23,7 @@ bool nat_lookup_outbound(const struct flow_tuple *key, struct nat_entry **out)
     /*
      * TODO: look up `key` in the forward index (original tuple). Compare all
      * five tuple fields. Lazily expire entries whose expires_at_ms <= now_ms
-     * (trace nat_expire: entry_id, proto, tuple, reason="timeout" before
-     * unlinking them from both indexes). On a hit refresh last_seen_ms and
+     * (unlink them from both indexes first). On a hit refresh last_seen_ms and
      * expires_at_ms = now + udp_timeout_ms, store the entry in *out and
      * return true.
      */
@@ -41,8 +39,8 @@ struct nat_entry *nat_lookup_reply(const struct flow_tuple *key)
      * TODO: look up `key` in the reverse index, where the stored key is
      * reverse(translated) = (proto, translated.dst_ip, translated.dst_port,
      * translated.src_ip, translated.src_port). Compare the complete tuple.
-     * Lazily expire stale entries (trace nat_expire with entry_id, proto,
-     * tuple, reason="timeout"); refresh timestamps on a hit.
+     * Lazily expire stale entries from both indexes; refresh timestamps on a
+     * hit.
      */
     (void)key;
     return NULL;
@@ -73,22 +71,10 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
     /*
      * TODO: only NAT when in_zone == LAN && out_zone == WAN. Parse IPv4
      * (ihl >= 5, total_len bounds, reject fragments) and UDP; non-UDP or
-     * malformed packets are dropped with trace. Build the original tuple,
-     * look up or create a mapping using the WAN SVI IP from
+     * malformed packets are dropped. Build the original tuple, look up or
+     * create a mapping using the WAN SVI IP from
      * l3_svi_for_vid(NAT_WAN_VID)->ip and nat_allocate_port(), insert into
      * both indexes, then call nat_snat(). Return false to drop.
-     *
-     * Trace contract (see README "Trace 约定"):
-     * - after the forward lookup: nat_outbound_lookup {id, dir="out",
-     *   tuple, hit};
-     * - after port allocation: nat_alloc {id, proto, requested_port,
-     *   public_ip, allocated_port, ok, reason};
-     * - after inserting both indexes: nat_insert {id, entry_id, original,
-     *   translated, public_port (integer)};
-     * - on every drop: nat_drop {id, dir="out", reason} (malformed /
-     *   fragment / unsupported_proto / table_full / port_exhausted /
-     *   no_mapping).
-     * nat_snat() itself emits nat_translate.
      */
     (void)f;
     (void)in_zone;
@@ -102,11 +88,10 @@ bool nat_inbound(struct br_frame *f)
 {
     /*
      * TODO: parse the WAN inbound IPv4/UDP tuple, build the reply lookup key
-     * and call nat_lookup_reply(). Trace nat_inbound_lookup {id, tuple, hit,
-     * reason} (reason "ok" on hit, "no_mapping" on miss). On hit call
-     * nat_reverse() and return true; on miss leave the frame untouched and
-     * return false (the L3 framework records nat_drop reason=no_mapping when
-     * appropriate). Parse drops trace nat_drop {id, dir="in", reason}.
+     * and call nat_lookup_reply(). On hit call nat_reverse() and return true;
+     * on miss leave the frame untouched and return false (the L3 framework
+     * drops it when appropriate). Malformed/unmapped packets return false
+     * without rewriting.
      */
     (void)f;
     return false;
@@ -121,8 +106,6 @@ void nat_snat(struct br_frame *f, const struct nat_entry *e)
      * e->translated.src_port. Recompute the UDP checksum over the IPv4
      * pseudo-header + UDP header + payload; keep an original checksum of
      * 0x0000 unchanged. Do not compute the IPv4 header checksum here.
-     * After rewriting, trace nat_translate {id, dir="out", tuple_before,
-     * tuple_after}.
      */
     (void)f;
     (void)e;
@@ -136,9 +119,6 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
      * TODO: rewrite IPv4 dst to e->original.src_ip and UDP dst port to
      * e->original.src_port. Recompute the UDP checksum the same way as
      * nat_snat(); keep an original checksum of 0x0000 unchanged.
-     * After rewriting, trace nat_translate {id, dir="in", tuple_before,
-     * tuple_after} where the tuples are in wire direction (reply before
-     * reverse NAT, reversed original after).
      */
     (void)f;
     (void)e;
@@ -149,9 +129,8 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 void nat_age(uint64_t now_ms)
 {
     /*
-     * TODO: scan the entry pool, remove every used entry whose
-     * expires_at_ms <= now_ms from both the forward and reverse indexes, and
-     * emit a nat_expire trace event {entry_id, proto, tuple, reason="timeout"}.
+     * TODO: scan the entry pool and remove every used entry whose
+     * expires_at_ms <= now_ms from both the forward and reverse indexes.
      * Ports become reusable only after the entry is removed from both indexes.
      */
     (void)now_ms;

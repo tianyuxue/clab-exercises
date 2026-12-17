@@ -9,6 +9,12 @@
 #include "nat.h"
 #include "trace.h"
 
+/*
+ * Trace events in this reference solution are only for animation/debugging.
+ * Students do NOT need to emit them in their answer, and exercise grading
+ * does not check trace output.
+ */
+
 #define ETH_HLEN 14
 #define UDP_HLEN 8
 #define NAT_DEFAULT_TIMEOUT_SEC 120u
@@ -79,6 +85,7 @@ static void fmt_tuple(const struct flow_tuple *t, char *buf, size_t cap)
              (unsigned)t->src_port, dst, (unsigned)t->dst_port);
 }
 
+/* Trace helpers: animation/debug only; not required for the exercise. */
 static void trace_tuple_field(const char *key, const struct flow_tuple *t)
 {
     char buf[96];
@@ -180,6 +187,7 @@ static void expire_entry(int idx, const char *reason, const char *code)
     struct nat_entry *e = &nat_entries[idx];
     struct flow_tuple original = e->original;
 
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_expire", code);
     trace_field_int("entry_id", (long long)idx + 1);
     trace_field_int("proto", (long long)original.proto);
@@ -476,6 +484,7 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
     now = now_ms();
 
     hit = nat_lookup_outbound(&original, &e);
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_outbound_lookup", "nat-outbound");
     trace_field_int("id", (long long)f->id);
     trace_field_str("dir", "out");
@@ -508,6 +517,7 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 
     allocated = nat_allocate_port(original.proto, wan->ip, original.src_port,
                                   &port);
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_alloc", "nat-alloc");
     trace_field_int("id", (long long)f->id);
     trace_field_int("proto", (long long)original.proto);
@@ -548,6 +558,7 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
         reply_buckets[rb] = slot;
     }
 
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_insert", "nat-outbound");
     trace_field_int("id", (long long)f->id);
     trace_field_int("entry_id", (long long)slot + 1);
@@ -581,6 +592,7 @@ bool nat_inbound(struct br_frame *f)
     /* @step nat-inbound-lookup */
     e = nat_lookup_reply(&pkt.tuple);
     hit = e != NULL;
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_inbound_lookup", "nat-inbound");
     trace_field_int("id", (long long)f->id);
     trace_tuple_field("tuple", &pkt.tuple);
@@ -658,6 +670,7 @@ void nat_snat(struct br_frame *f, const struct nat_entry *e)
     /* @step nat-checksum */
     update_udp_checksum(ip, udp);
 
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_translate", "nat-snat");
     trace_field_int("id", (long long)f->id);
     trace_field_str("dir", "out");
@@ -694,6 +707,7 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 
     before = reverse_tuple(&e->translated);
     after = reverse_tuple(&e->original);
+    /* Trace (animation/debug only; not required in the answer). */
     trace_event("nat_translate", "nat-reverse");
     trace_field_int("id", (long long)f->id);
     trace_field_str("dir", "in");

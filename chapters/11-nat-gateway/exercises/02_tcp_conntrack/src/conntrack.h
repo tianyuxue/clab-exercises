@@ -39,10 +39,10 @@ enum ct_dir {
  *           (= reverse(translated)).
  * nat:      public source endpoint assigned by NAPT.
  * The first two tuples are the wire-direction keys; translated is derived from
- * original + nat when a trace or rewrite needs it.
+ * original + nat when a rewrite needs it.
  *
- * ct_entries is the fixed entry pool; a stable trace/tool entry_id is the pool
- * index + 1 for as long as the entry is alive.
+ * ct_entries is the fixed entry pool; an entry's pool index + 1 is a stable
+ * id for as long as the entry is alive.
  */
 /* @view conntrack_entry */
 struct conntrack_entry {
@@ -136,8 +136,6 @@ uint32_t ct_timeout_ms(const struct conntrack_entry *e);
 
 /*
  * Remove every used entry whose expires_at_ms <= now_ms from both indexes.
- * Emit ct_expire and ct_destroy trace events for each removed entry with
- * reason "timeout".
  */
 void ct_expire(uint64_t now_ms);
 

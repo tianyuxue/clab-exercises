@@ -7,6 +7,12 @@
 #include "conntrack.h"
 #include "trace.h"
 
+/*
+ * Trace events in this reference solution are only for animation/debugging.
+ * Students do NOT need to emit them in their answer, and exercise grading
+ * does not check trace output.
+ */
+
 #define CT_DEFAULT_UDP_SEC 120u
 #define CT_DEFAULT_SYN_SEC 30u
 #define CT_DEFAULT_EST_SEC 300u
@@ -343,6 +349,7 @@ void ct_expire(uint64_t now_ms)
         if (!e->used || e->expires_at_ms > now_ms)
             continue;
 
+        /* Trace (animation/debug only; not required in the answer). */
         fmt_tuple(&e->original, tuple, sizeof(tuple));
         trace_event("ct_expire", "ct-expire");
         trace_field_int("entry_id", (long long)i + 1);
@@ -353,6 +360,7 @@ void ct_expire(uint64_t now_ms)
 
         ct_remove(e);
 
+        /* Trace (animation/debug only; not required in the answer). */
         trace_event("ct_destroy", "ct-destroy");
         trace_field_int("entry_id", (long long)i + 1);
         trace_field_str("reason", "timeout");

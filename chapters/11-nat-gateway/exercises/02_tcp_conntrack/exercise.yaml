@@ -9,7 +9,7 @@ hints:
   - "ct_alloc() 返回条目池里第一个空闲条目并标记 used；表满返回 NULL，失败时调用 ct_remove() 释放未插入的保留条目。"
   - "UDP 只刷新时间；TCP 初始 SYN 建 CT_NEW，返回方向 SYN-ACK 进入 CT_ESTABLISHED，RST 进入 CT_RESET，单向 FIN 进入 CT_FIN_SEEN，双向 FIN 后进入 CT_CLOSED。"
   - "每次收包或状态变化后都按当前状态刷新 last_seen_ms 和 expires_at_ms = now + ct_timeout_ms(entry)。"
-  - "ct_expire() 从两个索引摘除过期条目并产生 ct_expire / ct_destroy trace；entry_id 是条目池下标 + 1。"
+  - "ct_expire() 从两个索引摘除过期条目并释放槽位，端口才能复用。"
 build:
   image: gcc:13
   command: make
@@ -77,51 +77,6 @@ assertions:
     match:
       exit_code: 0
     hint: 用 tshark 打开 IP/TCP 校验和验证，SNAT 后的出方向和反向 NAT 后的回包都应为 Good。
-  - name: trace 记录 ct_create、状态转移和双向命中同一 entry
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      orig = "tcp:192.168.10.11:42000->203.0.113.10:8080"
-      reply = "tcp:203.0.113.10:8080->203.0.113.1:41000"
-      create_id = None
-      create_new = False
-      established = False
-      lookup_orig = None
-      lookup_reply = None
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception:
-                  continue
-              kind = ev.get("ev")
-              if kind == "ct_create" and ev.get("original") == orig:
-                  create_id = ev.get("entry_id")
-                  if ev.get("state") == "CT_NEW":
-                      create_new = True
-              elif kind == "ct_state" and ev.get("entry_id") == create_id:
-                  if ev.get("new_state") == "CT_ESTABLISHED":
-                      established = True
-              elif kind == "ct_lookup" and ev.get("hit") is True:
-                  if ev.get("dir") == "orig" and ev.get("tuple") == orig:
-                      lookup_orig = ev.get("entry_id")
-                  if ev.get("dir") == "reply" and ev.get("tuple") == reply:
-                      lookup_reply = ev.get("entry_id")
-      print("id", create_id, "new", create_new, "est", established,
-            "orig", lookup_orig, "reply", lookup_reply)
-      ok = (create_id is not None and create_new and established and
-            lookup_orig == create_id and lookup_reply == create_id)
-      sys.exit(0 if ok else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: 初始 SYN 应产生 state=CT_NEW 的 ct_create；SYN-ACK 后 ct_state 进入 CT_ESTABLISHED；正向和反向 ct_lookup 的 entry_id 应一致。
   - name: h1 TCP 双向多次收发数据且保持连接
     type: exec
     layer: data-plane
@@ -163,64 +118,6 @@ assertions:
     match:
       exit_code: 0
     hint: 连接建立后应保持 CT_ESTABLISHED 超时（30 秒），超过 SYN 超时 3 秒后仍能双向收发；回显必须匹配客户端载荷。
-  - name: trace 记录双向数据保持 CT_ESTABLISHED
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      orig = "tcp:192.168.10.11:42001->203.0.113.10:8080"
-      events = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  events.append(json.loads(line))
-              except Exception:
-                  pass
-      entry_id = None
-      create_seq = 0
-      for ev in events:
-          if ev.get("ev") == "ct_create" and ev.get("original") == orig:
-              entry_id = ev.get("entry_id")
-              create_seq = ev.get("seq", 0)
-              break
-      if entry_id is None:
-          print("no create for", orig)
-          sys.exit(1)
-      first_close = None
-      established = False
-      orig_hits = 0
-      reply_hits = 0
-      for ev in events:
-          if ev.get("entry_id") != entry_id or ev.get("seq", 0) < create_seq:
-              continue
-          kind = ev.get("ev")
-          if kind == "ct_state":
-              if ev.get("new_state") == "CT_ESTABLISHED":
-                  established = True
-              if ev.get("new_state") in ("CT_FIN_SEEN", "CT_CLOSED", "CT_RESET"):
-                  seq = ev.get("seq", 0)
-                  if first_close is None or seq < first_close:
-                      first_close = seq
-          if kind == "ct_lookup" and ev.get("hit") is True:
-              if first_close is not None and ev.get("seq", 0) > first_close:
-                  continue
-              if ev.get("dir") == "orig" and ev.get("tuple") == orig:
-                  orig_hits += 1
-              if ev.get("dir") == "reply":
-                  reply_hits += 1
-      print("id", entry_id, "est", established,
-            "orig_hits", orig_hits, "reply_hits", reply_hits)
-      ok = established and orig_hits >= 3 and reply_hits >= 2
-      sys.exit(0 if ok else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: 双向多次数据应都命中同一表项，状态保持 CT_ESTABLISHED，直到客户端关闭才出现 FIN 状态。
   - name: h1 TCP FIN 双向关闭并等待回收
     type: exec
     layer: data-plane
@@ -251,63 +148,6 @@ assertions:
     match:
       exit_code: 0
     hint: 客户端正常 close 触发双向 FIN；等待超过 CLOSED 超时后旧表项应被回收。
-  - name: trace 记录 FIN 双向关闭和 CT_CLOSED 回收
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      orig = "tcp:192.168.10.11:42002->203.0.113.10:8080"
-      events = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  events.append(json.loads(line))
-              except Exception:
-                  pass
-      entry_id = None
-      create_seq = 0
-      for ev in events:
-          if ev.get("ev") == "ct_create" and ev.get("original") == orig:
-              entry_id = ev.get("entry_id")
-              create_seq = ev.get("seq", 0)
-              break
-      if entry_id is None:
-          print("no create for", orig)
-          sys.exit(1)
-      fin_seen = False
-      closed = False
-      expire_seq = None
-      destroyed = False
-      for ev in events:
-          if ev.get("entry_id") != entry_id or ev.get("seq", 0) < create_seq:
-              continue
-          kind = ev.get("ev")
-          if kind == "ct_state":
-              if ev.get("new_state") == "CT_FIN_SEEN":
-                  of = ev.get("original_fin_seen")
-                  rf = ev.get("reply_fin_seen")
-                  if bool(of) != bool(rf):
-                      fin_seen = True
-              elif ev.get("new_state") == "CT_CLOSED":
-                  if ev.get("original_fin_seen") is True and ev.get("reply_fin_seen") is True:
-                      closed = True
-          elif kind == "ct_expire":
-              expire_seq = ev.get("seq", 0)
-          elif kind == "ct_destroy":
-              if expire_seq is not None and ev.get("seq", 0) > expire_seq:
-                  destroyed = True
-      print("id", entry_id, "fin_seen", fin_seen, "closed", closed,
-            "expire", expire_seq, "destroyed", destroyed)
-      sys.exit(0 if fin_seen and closed and expire_seq is not None and destroyed else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: 第一个 FIN 后进入 CT_FIN_SEEN 且两个方向 FIN 位独立置位；双向 FIN 后进入 CT_CLOSED；超时后出现 ct_expire 和 ct_destroy。
   - name: FIN 回收后新连接可正常建立
     type: exec
     layer: data-plane
@@ -375,54 +215,6 @@ assertions:
     match:
       exit_code: 0
     hint: SO_LINGER 立即 close 发送 RST；等待超过 2 秒 RST 超时后，同源端口 42003 应能重新建立连接。
-  - name: trace 记录 CT_RESET 和 RST 超时回收
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      orig = "tcp:192.168.10.11:42003->203.0.113.10:8080"
-      events = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  events.append(json.loads(line))
-              except Exception:
-                  pass
-      entry_id = None
-      create_seq = 0
-      for ev in events:
-          if ev.get("ev") == "ct_create" and ev.get("original") == orig:
-              entry_id = ev.get("entry_id")
-              create_seq = ev.get("seq", 0)
-              break
-      if entry_id is None:
-          print("no rst create for", orig)
-          sys.exit(1)
-      reset = False
-      expire_seq = None
-      destroyed = False
-      for ev in events:
-          if ev.get("entry_id") != entry_id or ev.get("seq", 0) < create_seq:
-              continue
-          kind = ev.get("ev")
-          if kind == "ct_state" and ev.get("new_state") == "CT_RESET":
-              reset = True
-          elif kind == "ct_expire" and expire_seq is None:
-              expire_seq = ev.get("seq", 0)
-          elif kind == "ct_destroy" and expire_seq is not None and ev.get("seq", 0) > expire_seq:
-              destroyed = True
-      print("id", entry_id, "reset", reset, "expire", expire_seq,
-            "destroyed", destroyed)
-      sys.exit(0 if reset and expire_seq is not None and destroyed else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: RST 报文应把表项状态变为 CT_RESET，并在 NAT_TCP_RST_TIMEOUT_SEC=2 后被 ct_expire/ct_destroy 回收，而不是立即删除。
   - name: h1 发送孤立 TCP ACK/FIN/RST/SYN-ACK
     type: exec
     layer: data-plane
@@ -462,57 +254,25 @@ assertions:
     match:
       exit_code: 0
     hint: 用 raw socket 从固定源端口发送非初始 SYN 的孤立 TCP 报文（ACK/FIN/RST/SYN-ACK）到 srv:8080；它们不能被用来建立表项。
-  - name: trace 记录孤立 TCP 报文被丢弃且未创建表项
+  - name: 抓包确认孤立 TCP 报文未发往 WAN
     type: exec
-    layer: control-plane
+    layer: data-plane
     node: sw
     cmd: |
       python3 - <<'PY'
-      import json, sys, time
+      import re, subprocess, sys, time
       time.sleep(0.5)
-      orphans = {
-          "tcp:192.168.10.11:42010->203.0.113.10:8080",
-          "tcp:192.168.10.11:42011->203.0.113.10:8080",
-          "tcp:192.168.10.11:42012->203.0.113.10:8080",
-          "tcp:192.168.10.11:42013->203.0.113.10:8080",
-      }
-      lookups = {}
-      alloc_ids = set()
-      drops = set()
-      created = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception:
-                  continue
-              kind = ev.get("ev")
-              if kind == "ct_lookup" and ev.get("dir") == "orig" and ev.get("tuple") in orphans:
-                  if ev.get("hit") is False:
-                      lookups[ev.get("tuple")] = ev.get("id")
-              elif kind == "nat_alloc":
-                  alloc_ids.add(ev.get("id"))
-              elif kind == "nat_drop":
-                  drops.add((ev.get("id"), ev.get("dir"), ev.get("reason")))
-              elif kind == "ct_create" and ev.get("original") in orphans:
-                  created.append(ev.get("original"))
-      missing = []
-      allocated = []
-      for tuple_ in sorted(orphans):
-          fid = lookups.get(tuple_)
-          if fid is None or (fid, "out", "ct_syn_required") not in drops:
-              missing.append(tuple_)
-          if fid in alloc_ids:
-              allocated.append(tuple_)
-      print("missing", missing, "allocated", allocated, "created", created)
-      sys.exit(0 if not missing and not allocated and not created else 1)
+      p = subprocess.run(["tcpdump", "-r", "/tmp/eth3.pcap", "-S", "-nn",
+                          "tcp and src host 203.0.113.1 and dst host 203.0.113.10 and dst port 8080"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+      leaked = [l for l in p.stdout.splitlines()
+                if re.search(r"Flags \[[^\]]+\], seq 1(?!\d)", l)]
+      print("leaked", leaked)
+      sys.exit(0 if not leaked else 1)
       PY
     match:
       exit_code: 0
-    hint: 每个孤立报文应产生 hit=false 的 ct_lookup，并产生同 id 的 nat_drop reason=ct_syn_required；trace 中不应为这些五元组产生 nat_alloc 或 ct_create。
+    hint: 孤立 ACK/FIN/RST/SYN-ACK 没有命中原表项且不是初始 SYN，交换机不应把它 SNAT 后发往 WAN。
   - name: h1 同源端口连续发送两次相同 SYN
     type: exec
     layer: data-plane
@@ -553,61 +313,42 @@ assertions:
     match:
       exit_code: 0
     hint: 从固定源端口 42020 连续发送两次相同初始 SYN，模拟 TCP SYN 重传；第二次应命中已有 CT_NEW 表项。
-  - name: trace 和抓包证明重传 SYN 复用同一表项和公网端口
+  - name: 抓包证明重传 SYN 共用同一个公网端口
     type: exec
-    layer: control-plane
+    layer: data-plane
     node: sw
     cmd: |
       python3 - <<'PY'
-      import json, subprocess, sys, time
+      import re, subprocess, sys, time
       time.sleep(1)
-      orig = "tcp:192.168.10.11:42020->203.0.113.10:8080"
-      creates = []
-      lookups = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception:
-                  continue
-              kind = ev.get("ev")
-              if kind == "ct_create" and ev.get("original") == orig:
-                  creates.append(ev)
-              elif kind == "ct_lookup" and ev.get("dir") == "orig" and ev.get("tuple") == orig:
-                  lookups.append(ev)
-      if len(creates) != 1:
-          print("creates", len(creates))
-          sys.exit(1)
-      entry_id = creates[0].get("entry_id")
-      port = creates[0].get("public_port")
-      miss = any(ev.get("hit") is False for ev in lookups)
-      hit_same = any(ev.get("hit") is True and ev.get("entry_id") == entry_id
-                     for ev in lookups)
-      if not (type(port) is int and port > 0 and miss and hit_same):
-          print("entry", entry_id, "port", port, "lookups", lookups)
-          sys.exit(1)
-      def count(pcap, filt):
-          p = subprocess.run(["tcpdump", "-r", pcap, "-nn", filt],
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-          return len([l for l in p.stdout.splitlines() if l.strip()])
-      lan_syns = count("/tmp/eth1.pcap",
-                       "tcp and src host 192.168.10.11 and src port 42020 and "
-                       "dst host 203.0.113.10 and dst port 8080 and "
-                       "tcp[tcpflags] & tcp-syn != 0")
-      wan_syns = count("/tmp/eth3.pcap",
-                       "tcp and src host 203.0.113.1 and src port %d and "
-                       "dst host 203.0.113.10 and dst port 8080 and "
-                       "tcp[tcpflags] & tcp-syn != 0" % port)
-      print("creates", len(creates), "entry", entry_id, "port", port,
-            "lan_syns", lan_syns, "wan_syns", wan_syns)
-      sys.exit(0 if lan_syns >= 2 and wan_syns >= 2 else 1)
+      def lines(args):
+          p = subprocess.run(args, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True)
+          return [l for l in p.stdout.splitlines() if l.strip()]
+      lan = lines(["tcpdump", "-r", "/tmp/eth1.pcap", "-S", "-nn",
+                   "tcp and src host 192.168.10.11 and src port 42020 and "
+                   "dst host 203.0.113.10 and dst port 8080 and "
+                   "tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0"])
+      wan = lines(["tcpdump", "-r", "/tmp/eth3.pcap", "-S", "-nn",
+                   "tcp and src host 203.0.113.1 and "
+                   "dst host 203.0.113.10 and dst port 8080 and "
+                   "tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0"])
+      lan_syn = [l for l in lan if re.search(r"Flags \[S\], seq 1000(?!\d)", l)]
+      ports = []
+      for line in wan:
+          if not re.search(r"Flags \[S\], seq 1000(?!\d)", line):
+              continue
+          m = re.search(r"203\.0\.113\.1\.(\d+) > 203\.0\.113\.10\.8080", line)
+          if m:
+              ports.append(int(m.group(1)))
+      ok = (len(lan_syn) >= 2 and len(ports) >= 2 and len(set(ports)) == 1 and
+            41000 <= ports[0] <= 41999)
+      print("lan_syn", len(lan_syn), "wan_ports", ports)
+      sys.exit(0 if ok else 1)
       PY
     match:
       exit_code: 0
-    hint: 同一 original 五元组只能出现一次 ct_create；两次 SYN 的 ct_lookup 应分别为 miss 和 hit 且后一次 entry_id 相同；LAN/WAN 抓包应看到两个 SYN 且 WAN 源端口是同一个公网端口。
+    hint: 同一源端口连续两次 SYN（相同初始序列号）应都被抓包，且 WAN 侧两次 SNAT 后的公网源端口必须相同。
   - name: h1 UDP SNAT 回归收到 echo 回包
     type: exec
     layer: data-plane
@@ -687,39 +428,6 @@ assertions:
     match:
       exit_code: 0
     hint: UDP 超时 5 秒后旧 CT_UDP 表项应被回收，源端口 41000 重新建表时仍能复用。
-  - name: trace 记录 UDP ct_create 与超时回收
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      creates = 0
-      udp_expired = 0
-      destroyed = 0
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception:
-                  continue
-              if (ev.get("ev") == "ct_create" and ev.get("proto") == 17 and
-                      ev.get("public_port") == 41000):
-                  creates += 1
-              elif ev.get("ev") == "ct_expire" and ev.get("proto") == 17:
-                  if "192.168.10.11:41000->203.0.113.10:9070" in str(ev.get("tuple")):
-                      udp_expired += 1
-              elif ev.get("ev") == "ct_destroy":
-                  destroyed += 1
-      print("creates", creates, "udp_expired", udp_expired, "destroyed", destroyed)
-      sys.exit(0 if creates >= 2 and udp_expired >= 1 and destroyed >= 1 else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: UDP 也走统一 Conntrack：两次使用公网端口 41000 都应产生 ct_create（proto=17），超时产生 ct_expire 和 ct_destroy。
   - name: h1 并发 TCP 连接保持并收到自己的回包
     type: exec
     layer: data-plane
@@ -796,40 +504,6 @@ assertions:
     match:
       exit_code: 0
     hint: WAN 侧应同时看到 203.0.113.1:41000 和 203.0.113.1:41001；回程分别还原到 h1 和 h2 的 41000。
-  - name: trace 记录并发同源端口分配 41000 和 41001
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      orig1 = "tcp:192.168.10.11:41000->203.0.113.10:8080"
-      orig2 = "tcp:192.168.10.12:41000->203.0.113.10:8080"
-      p1 = []
-      p2 = []
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception:
-                  continue
-              if ev.get("ev") != "ct_create":
-                  continue
-              if ev.get("original") == orig1:
-                  p1.append(ev.get("public_port"))
-              elif ev.get("original") == orig2:
-                  p2.append(ev.get("public_port"))
-      print("h1", p1, "h2", p2)
-      ok = (p1 and p2 and p1[0] == 41000 and p2[0] == 41001 and
-            p1[0] != p2[0])
-      sys.exit(0 if ok else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: 两条并发连接的内网源端口都是 41000；h1 保留 41000，h2 冲突时应顺序分到 41001，trace 的 ct_create entry_id 和公网端口都应不同。
   - name: h1 并发连接未收到串包
     type: exec
     layer: data-plane
@@ -839,68 +513,3 @@ assertions:
     match:
       exit_code: 0
     hint: h1 后台连接只应收到自己的 h1-concurrent，不能被 h2 的回包污染。
-  - name: trace 中没有表项泄漏或异常丢包
-    type: exec
-    layer: control-plane
-    node: sw
-    cmd: |
-      python3 - <<'PY'
-      import json, sys
-      events = 0
-      bad = []
-      alive = {}
-      pending_expire = set()
-      expire_count = 0
-      with open("/tmp/trace.jsonl") as f:
-          for line in f:
-              line = line.strip()
-              if not line:
-                  continue
-              try:
-                  ev = json.loads(line)
-              except Exception as exc:
-                  bad.append("invalid-json:%s" % exc)
-                  continue
-              events += 1
-              kind = ev.get("ev")
-              eid = ev.get("entry_id")
-              if kind == "nat_drop":
-                  reason = ev.get("reason")
-                  if reason not in ("unsupported_proto", "ct_syn_required"):
-                      bad.append("nat_drop:%s" % reason)
-              elif kind == "l3_drop":
-                  bad.append("l3_drop:%s" % ev.get("reason"))
-              elif kind in ("egress_drop", "tx_error"):
-                  bad.append("%s:%s" % (kind, ev.get("reason")))
-              elif kind == "nat_alloc" and ev.get("ok") is False:
-                  bad.append("nat_alloc:%s" % ev.get("reason"))
-              elif kind == "ct_create":
-                  if alive.get(eid):
-                      bad.append("double-create:%s" % eid)
-                  alive[eid] = True
-              elif kind == "ct_expire":
-                  expire_count += 1
-                  if not alive.get(eid):
-                      bad.append("expire-unknown:%s" % eid)
-                  pending_expire.add(eid)
-              elif kind == "ct_destroy":
-                  if not alive.get(eid):
-                      bad.append("destroy-unknown:%s" % eid)
-                  if eid in pending_expire:
-                      pending_expire.remove(eid)
-                  alive[eid] = False
-              elif kind in ("ct_lookup", "ct_state"):
-                  if kind == "ct_lookup" and ev.get("hit") is not True:
-                      continue
-                  if not alive.get(eid):
-                      bad.append("%s-unknown:%s" % (kind, eid))
-      if pending_expire:
-          bad.append("expire-without-destroy:%s" % sorted(pending_expire)[:3])
-      if expire_count < 2:
-          bad.append("too-few-expires:%d" % expire_count)
-      print("events", events, "expires", expire_count, "bad", bad[:5])
-      sys.exit(0 if events > 0 and not bad else 1)
-      PY
-    match:
-      exit_code: 0
-    hint: trace 必须是合法 JSONL，ct_expire 后必须跟 ct_destroy，条目存活期间不得重复创建或引用未知 entry_id；除 unsupported_proto 和已断言的孤立 TCP ct_syn_required 外，不应出现主流程异常丢包或分配失败。

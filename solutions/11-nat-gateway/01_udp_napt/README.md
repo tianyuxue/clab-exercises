@@ -25,15 +25,16 @@
   结果 0 写 `0xffff`，原 checksum 为 0 时保持 0。IPv4 头 checksum 仍由框架在 TTL 递减后
   统一计算。
 - **Trace**：按 spec §7.1 输出 `nat_outbound_lookup`、`nat_alloc`、`nat_insert`、
-  `nat_translate`、`nat_inbound_lookup`、`nat_expire`、`nat_drop`。`nat_insert` 带整数
-  `public_port`；`nat_expire` 带 `entry_id/proto/tuple/reason`；`nat.c` 保留 spec §7.2
-  的 `@view` 与 `@step` 标记。
+  `nat_translate`、`nat_inbound_lookup`、`nat_expire`、`nat_drop`，仅供动画与调试；学员
+  实现不需要发 trace，判分断言也不检查 trace。`nat_insert` 带整数 `public_port`；
+  `nat_expire` 带 `entry_id/proto/tuple/reason`；`nat.c` 保留 spec §7.2 的 `@view` 与
+  `@step` 标记。
 
 ## 验证
 
 ```sh
 cd solutions/11-nat-gateway/01_udp_napt
-./verify.sh              # lint + 覆盖答案 + clablings test（14 条断言）+ 还原
+./verify.sh              # lint + 覆盖答案 + clablings test（12 条断言）+ 还原
 ./verify.sh --negative   # 骨架必须失败，答案必须通过
 ./verify.sh --keep       # 只覆盖答案并打印手动命令
 ./verify.sh --lint-only  # 只跑 clablings lint
@@ -89,10 +90,10 @@ print(s.recvfrom(4096)[0])'
 
 所有校准注入均已还原；参考实现、练习骨架和练习框架 `l3.c` 与提交内容一致。
 
-## Trace 事件核对
+## Trace 事件核对（参考实现/动画）
 
 用主机侧探针（链接 `nat.c + trace.c`，桩 `now_ms()` / `l3_svi_for_vid()`）产生并解析
-JSONL trace，确认包含：
+JSONL trace，确认参考实现包含：
 
 - `nat_outbound_lookup`：`id/dir/tuple/hit`
 - `nat_alloc`：`id/proto/requested_port/public_ip/allocated_port/ok/reason`

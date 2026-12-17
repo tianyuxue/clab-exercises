@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "conntrack.h"
-#include "trace.h"
 
 /* Fixed entry pool; nat.c uses ct_entries to derive stable entry_id values. */
 struct conntrack_entry ct_entries[CT_MAX_ENTRIES];
@@ -125,9 +124,7 @@ void ct_expire(uint64_t now_ms)
 {
     /*
      * TODO: scan the entry pool; for every used entry with
-     * expires_at_ms <= now_ms, trace ct_expire (entry_id = index + 1, proto,
-     * formatted original tuple, reason "timeout"), call ct_remove(), then
-     * trace ct_destroy (entry_id, reason "timeout"). Both indexes must no
+     * expires_at_ms <= now_ms, call ct_remove(). Both indexes must no
      * longer find the entry afterwards.
      */
     (void)now_ms;
