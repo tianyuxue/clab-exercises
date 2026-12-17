@@ -2,7 +2,6 @@
 #include <string.h>
 
 #include "l3.h"
-#include "trace.h"
 
 /* @view l3_init */
 void l3_init(void)
@@ -49,12 +48,6 @@ static bool arp_reply(struct br_frame *f, const struct arp_hdr *req,
 
     l2_send_port(f->in, f->vid, out, 14 + sizeof(struct arp_hdr));
 
-    trace_event("arp_reply", "arp-handle");
-    trace_field_int("id", (long long)f->id);
-    trace_field_str("port", f->in->name);
-    trace_field_int("vid", (long long)f->vid);
-    trace_field_int("ip", (long long)svi->ip);
-    trace_commit();
     return true;
 }
 
@@ -83,10 +76,6 @@ static void arp_request(uint16_t vid, uint32_t target)
 
     l2_send_vlan(vid, out, 14 + sizeof(struct arp_hdr));
 
-    trace_event("arp_request", "arp-handle");
-    trace_field_int("vid", (long long)vid);
-    trace_field_int("target", (long long)target);
-    trace_commit();
 }
 
 /* Learning is limited to senders inside the VLAN's SVI prefix. This filters
@@ -128,12 +117,6 @@ bool arp_handle(struct br_frame *f)
 
     /* @step arp-reply */
     if (op == 1 && svi != NULL && tpa == svi->ip) {
-        trace_event("arp_request", "arp-handle");
-        trace_field_int("id", (long long)f->id);
-        trace_field_int("vid", (long long)f->vid);
-        trace_field_int("target", (long long)tpa);
-        trace_field_bool("is_svi", true);
-        trace_commit();
         arp_reply(f, req, svi);
         return false; /* keep flooding the request inside the VLAN */
     }
@@ -155,11 +138,6 @@ bool switch_dispatch(struct br_frame *f)
         return false;
 
     type = (uint16_t)(((uint16_t)f->data[12] << 8) | f->data[13]);
-
-    trace_event("dispatch", "switch");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("type", (long long)type);
-    trace_commit();
 
     /* @step dispatch-arp */
     if (type == ETH_P_ARP)
@@ -196,10 +174,6 @@ bool l3_handle_frame(struct br_frame *f)
     }
 
     /* @step l3-ingress */
-    trace_event("l3_ingress", "l3-handle");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("vid", (long long)f->vid);
-    trace_commit();
     l3_forward(f);
     return true;
 }
@@ -235,12 +209,6 @@ const struct route *l3_route_lookup(uint32_t dst)
 bool arp_resolve(uint16_t vid, uint32_t ip, uint8_t *mac_out)
 {
     const uint8_t *mac = neighbor_lookup(vid, ip);
-
-    trace_event("arp_resolve", "arp-handle");
-    trace_field_int("vid", (long long)vid);
-    trace_field_int("ip", (long long)ip);
-    trace_field_bool("hit", mac != NULL);
-    trace_commit();
 
     /* @step neighbor-hit */
     if (mac != NULL) {
@@ -278,7 +246,6 @@ void l3_forward(struct br_frame *f)
     const struct svi *out_svi;
     uint8_t dst_mac[ETH_ALEN];
     uint32_t dst;
-    uint8_t ttl_in;
     uint8_t ihl;
     uint16_t total_len;
 
@@ -303,28 +270,12 @@ void l3_forward(struct br_frame *f)
     /* @step route */
     route = l3_route_lookup(dst);
 
-    trace_event("route_lookup", "route-lookup");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("dst", (long long)dst);
-    trace_field_bool("hit", route != NULL);
-    if (route != NULL)
-        trace_field_int("vid", (long long)route->vid);
-    trace_commit();
-
     if (route == NULL) {
-        trace_event("l3_drop", "l3-forward");
-        trace_field_int("id", (long long)f->id);
-        trace_field_str("reason", "no_route");
-        trace_commit();
         return;
     }
 
     /* @step ttl */
     if (ip->ttl <= 1) {
-        trace_event("l3_drop", "l3-forward");
-        trace_field_int("id", (long long)f->id);
-        trace_field_str("reason", "ttl_expired");
-        trace_commit();
         return;
     }
 
@@ -337,21 +288,12 @@ void l3_forward(struct br_frame *f)
         return;
 
     /* @step rewrite */
-    ttl_in = ip->ttl;
     ip->ttl = (uint8_t)(ip->ttl - 1);
     ip->checksum = 0;
     ip->checksum = htons(l3_checksum(ip));
 
     memcpy(f->data, dst_mac, ETH_ALEN);
     memcpy(f->data + 6, out_svi->mac, ETH_ALEN);
-
-    trace_event("l3_forward", "l3-forward");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("in_vid", (long long)f->vid);
-    trace_field_int("out_vid", (long long)route->vid);
-    trace_field_int("ttl_in", (long long)ttl_in);
-    trace_field_int("ttl_out", (long long)ip->ttl);
-    trace_commit();
 
     /* @step emit */
     l2_emit(route->vid, f->data, f->len, dst_mac);

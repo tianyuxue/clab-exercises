@@ -1,0 +1,143 @@
+--- a/l3.c
++++ b/l3.c
+@@ -2,6 +2,7 @@
+ #include <string.h>
+ 
+ #include "l3.h"
++#include "trace.h"
+ 
+ /* @view l3_init */
+ void l3_init(void)
+@@ -48,6 +49,12 @@
+ 
+     l2_send_port(f->in, f->vid, out, 14 + sizeof(struct arp_hdr));
+ 
++    trace_event("arp_reply", "arp-handle");
++    trace_field_int("id", (long long)f->id);
++    trace_field_str("port", f->in->name);
++    trace_field_int("vid", (long long)f->vid);
++    trace_field_int("ip", (long long)svi->ip);
++    trace_commit();
+     return true;
+ }
+ 
+@@ -76,6 +83,10 @@
+ 
+     l2_send_vlan(vid, out, 14 + sizeof(struct arp_hdr));
+ 
++    trace_event("arp_request", "arp-handle");
++    trace_field_int("vid", (long long)vid);
++    trace_field_int("target", (long long)target);
++    trace_commit();
+ }
+ 
+ /* Learning is limited to senders inside the VLAN's SVI prefix. This filters
+@@ -117,6 +128,12 @@
+ 
+     /* @step arp-reply */
+     if (op == 1 && svi != NULL && tpa == svi->ip) {
++        trace_event("arp_request", "arp-handle");
++        trace_field_int("id", (long long)f->id);
++        trace_field_int("vid", (long long)f->vid);
++        trace_field_int("target", (long long)tpa);
++        trace_field_bool("is_svi", true);
++        trace_commit();
+         arp_reply(f, req, svi);
+         return false; /* keep flooding the request inside the VLAN */
+     }
+@@ -139,6 +156,11 @@
+ 
+     type = (uint16_t)(((uint16_t)f->data[12] << 8) | f->data[13]);
+ 
++    trace_event("dispatch", "switch");
++    trace_field_int("id", (long long)f->id);
++    trace_field_int("type", (long long)type);
++    trace_commit();
++
+     /* @step dispatch-arp */
+     if (type == ETH_P_ARP)
+         return arp_handle(f);
+@@ -174,6 +196,10 @@
+     }
+ 
+     /* @step l3-ingress */
++    trace_event("l3_ingress", "l3-handle");
++    trace_field_int("id", (long long)f->id);
++    trace_field_int("vid", (long long)f->vid);
++    trace_commit();
+     l3_forward(f);
+     return true;
+ }
+@@ -210,6 +236,12 @@
+ {
+     const uint8_t *mac = neighbor_lookup(vid, ip);
+ 
++    trace_event("arp_resolve", "arp-handle");
++    trace_field_int("vid", (long long)vid);
++    trace_field_int("ip", (long long)ip);
++    trace_field_bool("hit", mac != NULL);
++    trace_commit();
++
+     /* @step neighbor-hit */
+     if (mac != NULL) {
+         memcpy(mac_out, mac, ETH_ALEN);
+@@ -246,6 +278,7 @@
+     const struct svi *out_svi;
+     uint8_t dst_mac[ETH_ALEN];
+     uint32_t dst;
++    uint8_t ttl_in;
+     uint8_t ihl;
+     uint16_t total_len;
+ 
+@@ -270,12 +303,28 @@
+     /* @step route */
+     route = l3_route_lookup(dst);
+ 
++    trace_event("route_lookup", "route-lookup");
++    trace_field_int("id", (long long)f->id);
++    trace_field_int("dst", (long long)dst);
++    trace_field_bool("hit", route != NULL);
++    if (route != NULL)
++        trace_field_int("vid", (long long)route->vid);
++    trace_commit();
++
+     if (route == NULL) {
++        trace_event("l3_drop", "l3-forward");
++        trace_field_int("id", (long long)f->id);
++        trace_field_str("reason", "no_route");
++        trace_commit();
+         return;
+     }
+ 
+     /* @step ttl */
+     if (ip->ttl <= 1) {
++        trace_event("l3_drop", "l3-forward");
++        trace_field_int("id", (long long)f->id);
++        trace_field_str("reason", "ttl_expired");
++        trace_commit();
+         return;
+     }
+ 
+@@ -288,6 +337,7 @@
+         return;
+ 
+     /* @step rewrite */
++    ttl_in = ip->ttl;
+     ip->ttl = (uint8_t)(ip->ttl - 1);
+     ip->checksum = 0;
+     ip->checksum = htons(l3_checksum(ip));
+@@ -295,6 +345,14 @@
+     memcpy(f->data, dst_mac, ETH_ALEN);
+     memcpy(f->data + 6, out_svi->mac, ETH_ALEN);
+ 
++    trace_event("l3_forward", "l3-forward");
++    trace_field_int("id", (long long)f->id);
++    trace_field_int("in_vid", (long long)f->vid);
++    trace_field_int("out_vid", (long long)route->vid);
++    trace_field_int("ttl_in", (long long)ttl_in);
++    trace_field_int("ttl_out", (long long)ip->ttl);
++    trace_commit();
++
+     /* @step emit */
+     l2_emit(route->vid, f->data, f->len, dst_mac);
+ }

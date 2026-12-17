@@ -1,17 +1,9 @@
 #include <errno.h>
 #include <netinet/in.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "conntrack.h"
-#include "trace.h"
-
-/*
- * Trace events in this reference solution are only for animation/debugging.
- * Students do NOT need to emit them in their answer, and exercise grading
- * does not check trace output.
- */
 
 #define CT_DEFAULT_UDP_SEC 120u
 #define CT_DEFAULT_SYN_SEC 30u
@@ -87,33 +79,6 @@ static unsigned int tuple_bucket(const struct flow_tuple *t)
         h *= 16777619u;
     }
     return (unsigned int)(h % CT_HASH_BUCKETS);
-}
-
-static void fmt_ip(uint32_t ip, char *buf, size_t cap)
-{
-    snprintf(buf, cap, "%u.%u.%u.%u",
-             (unsigned)((ip >> 24) & 0xff),
-             (unsigned)((ip >> 16) & 0xff),
-             (unsigned)((ip >> 8) & 0xff),
-             (unsigned)(ip & 0xff));
-}
-
-static void fmt_tuple(const struct flow_tuple *t, char *buf, size_t cap)
-{
-    char proto[8];
-    char src[16];
-    char dst[16];
-
-    if (t->proto == IPPROTO_UDP)
-        snprintf(proto, sizeof(proto), "udp");
-    else if (t->proto == IPPROTO_TCP)
-        snprintf(proto, sizeof(proto), "tcp");
-    else
-        snprintf(proto, sizeof(proto), "%u", (unsigned)t->proto);
-    fmt_ip(t->src_ip, src, sizeof(src));
-    fmt_ip(t->dst_ip, dst, sizeof(dst));
-    snprintf(buf, cap, "%s:%s:%u->%s:%u", proto, src,
-             (unsigned)t->src_port, dst, (unsigned)t->dst_port);
 }
 
 /* @view ct_init */
@@ -344,27 +309,10 @@ void ct_expire(uint64_t now_ms)
 
     for (i = 0; i < CT_MAX_ENTRIES; i++) {
         struct conntrack_entry *e = &ct_entries[i];
-        char tuple[96];
 
         if (!e->used || e->expires_at_ms > now_ms)
             continue;
-
-        /* Trace (animation/debug only; not required in the answer). */
-        fmt_tuple(&e->original, tuple, sizeof(tuple));
-        trace_event("ct_expire", "ct-expire");
-        trace_field_int("entry_id", (long long)i + 1);
-        trace_field_int("proto", (long long)e->original.proto);
-        trace_field_str("tuple", tuple);
-        trace_field_str("reason", "timeout");
-        trace_commit();
-
         ct_remove(e);
-
-        /* Trace (animation/debug only; not required in the answer). */
-        trace_event("ct_destroy", "ct-destroy");
-        trace_field_int("entry_id", (long long)i + 1);
-        trace_field_str("reason", "timeout");
-        trace_commit();
     }
 }
 /* @endview */

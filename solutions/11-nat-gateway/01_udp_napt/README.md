@@ -24,11 +24,21 @@
   目的 IP 和 UDP 目的端口。两者都按 IPv4 伪首部 + UDP 头 + 负载完整重算 UDP checksum，
   结果 0 写 `0xffff`，原 checksum 为 0 时保持 0。IPv4 头 checksum 仍由框架在 TTL 递减后
   统一计算。
-- **Trace**：按 spec §7.1 输出 `nat_outbound_lookup`、`nat_alloc`、`nat_insert`、
-  `nat_translate`、`nat_inbound_lookup`、`nat_expire`、`nat_drop`，仅供动画与调试；学员
+- **Trace**：`src/nat.c` 是纯答案，不含 trace；动画/调试需要的 trace 事件在
+  `trace/nat.c.patch` 中。补丁按 spec §7.1 添加 `nat_outbound_lookup`、`nat_alloc`、
+  `nat_insert`、`nat_translate`、`nat_inbound_lookup`、`nat_expire`、`nat_drop`；学员
   实现不需要发 trace，判分断言也不检查 trace。`nat_insert` 带整数 `public_port`；
   `nat_expire` 带 `entry_id/proto/tuple/reason`；`nat.c` 保留 spec §7.2 的 `@view` 与
   `@step` 标记。
+
+## 动画 trace 补丁
+
+抓动画 trace 时，在纯答案副本上应用补丁：
+
+```sh
+cp solutions/11-nat-gateway/01_udp_napt/src/nat.c /tmp/nat.c
+patch /tmp/nat.c < solutions/11-nat-gateway/01_udp_napt/trace/nat.c.patch
+```
 
 ## 验证
 
@@ -51,10 +61,10 @@ sh tests/run.sh          # 骨架失败；reference nat.c 输出 nat test ok
 手动观察（先 `./verify.sh --keep`，再按练习 README 启动拓扑；或用 `clablings run`）：
 
 ```sh
-# 查看 trace 事件（JSONL，可用 jq）
+# 查看 trace 事件（JSONL，可用 jq；需先应用 trace/nat.c.patch）
 docker exec <sw> sh -c 'jq -c "select(.ev|startswith(\"nat_\"))" /tmp/trace.jsonl'
 
-# 检查 trace 中关键事件
+# 检查 trace 中关键事件（需先应用 trace/nat.c.patch）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"nat_(insert|translate|expire|alloc|drop)\"" /tmp/trace.jsonl'
 
 # WAN 口观察源地址/端口改写与回程还原
@@ -90,10 +100,10 @@ print(s.recvfrom(4096)[0])'
 
 所有校准注入均已还原；参考实现、练习骨架和练习框架 `l3.c` 与提交内容一致。
 
-## Trace 事件核对（参考实现/动画）
+## Trace 事件核对（动画补丁）
 
-用主机侧探针（链接 `nat.c + trace.c`，桩 `now_ms()` / `l3_svi_for_vid()`）产生并解析
-JSONL trace，确认参考实现包含：
+用主机侧探针（把 `trace/nat.c.patch` 应用到 `nat.c` 副本，再链接 `trace.c`，桩
+`now_ms()` / `l3_svi_for_vid()`）产生并解析 JSONL trace，确认补丁包含：
 
 - `nat_outbound_lookup`：`id/dir/tuple/hit`
 - `nat_alloc`：`id/proto/requested_port/public_ip/allocated_port/ok/reason`

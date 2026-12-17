@@ -70,8 +70,9 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
 
 ## Trace（动画/参考实现）
 
-`--trace` 和 `/tmp/trace.jsonl` 由框架与参考实现输出，用于动画和调试。学员实现 `nat.c`
-时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现的事件约定见
+框架会按 `--trace` 输出事件；参考实现内部的 NAT 事件放在
+`solutions/11-nat-gateway/01_udp_napt/trace/nat.c.patch` 中，仅供动画和调试使用。学员实现
+`nat.c` 时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现的事件约定见
 `solutions/11-nat-gateway/01_udp_napt/README.md`。
 
 ## 常见坑
@@ -98,13 +99,13 @@ sh tests/run.sh         # C 单元测试：端口保留/冲突、校验和 0、�
 
 `clablings` 会构建并下发到 `sw`，以
 `NAT_UDP_TIMEOUT_SEC=5 NAT_PORT_MIN=41000 NAT_PORT_MAX=41999` 启动，日志在
-`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。参考实现还会写
-`/tmp/trace.jsonl`，学员代码可以忽略。
+`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。框架会按 `--trace`
+写 `/tmp/trace.jsonl`；参考实现的 NAT 内部事件需要应用 `trace/nat.c.patch`，学员代码可以忽略。
 
 手动观察：
 
 ```sh
-# 查看参考实现的 NAT trace 事件（可选）
+# 查看参考实现的 NAT trace 事件（可选；需先应用 trace/nat.c.patch）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"nat_(insert|translate|expire|drop|alloc)\"" /tmp/trace.jsonl'
 
 # 在 WAN 口看源地址/端口转换

@@ -1,19 +1,11 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "l3.h"
 #include "nat.h"
-#include "trace.h"
-
-/*
- * Trace events in this reference solution are only for animation/debugging.
- * Students do NOT need to emit them in their answer, and exercise grading
- * does not check trace output.
- */
 
 #define ETH_HLEN 14
 #define UDP_HLEN 8
@@ -58,49 +50,6 @@ static void wr32(uint8_t *p, uint32_t v)
     p[1] = (uint8_t)((v >> 16) & 0xff);
     p[2] = (uint8_t)((v >> 8) & 0xff);
     p[3] = (uint8_t)(v & 0xff);
-}
-
-static void fmt_ip(uint32_t ip, char *buf, size_t cap)
-{
-    snprintf(buf, cap, "%u.%u.%u.%u", (unsigned)((ip >> 24) & 0xff),
-             (unsigned)((ip >> 16) & 0xff), (unsigned)((ip >> 8) & 0xff),
-             (unsigned)(ip & 0xff));
-}
-
-static void fmt_tuple(const struct flow_tuple *t, char *buf, size_t cap)
-{
-    char proto[8];
-    char src[16];
-    char dst[16];
-
-    if (t->proto == IPPROTO_UDP)
-        snprintf(proto, sizeof(proto), "udp");
-    else if (t->proto == IPPROTO_TCP)
-        snprintf(proto, sizeof(proto), "tcp");
-    else
-        snprintf(proto, sizeof(proto), "%u", (unsigned)t->proto);
-    fmt_ip(t->src_ip, src, sizeof(src));
-    fmt_ip(t->dst_ip, dst, sizeof(dst));
-    snprintf(buf, cap, "%s:%s:%u->%s:%u", proto, src,
-             (unsigned)t->src_port, dst, (unsigned)t->dst_port);
-}
-
-/* Trace helpers: animation/debug only; not required for the exercise. */
-static void trace_tuple_field(const char *key, const struct flow_tuple *t)
-{
-    char buf[96];
-
-    fmt_tuple(t, buf, sizeof(buf));
-    trace_field_str(key, buf);
-}
-
-static void trace_drop(uint32_t id, const char *dir, const char *reason)
-{
-    trace_event("nat_drop", "nat-drop");
-    trace_field_int("id", (long long)id);
-    trace_field_str("dir", dir);
-    trace_field_str("reason", reason);
-    trace_commit();
 }
 
 static bool tuple_equal(const struct flow_tuple *a, const struct flow_tuple *b)
@@ -182,28 +131,18 @@ static void unlink_entry(int idx)
     e->next_reply = -1;
 }
 
-static void expire_entry(int idx, const char *reason, const char *code)
+static void expire_entry(int idx)
 {
-    struct nat_entry *e = &nat_entries[idx];
-    struct flow_tuple original = e->original;
-
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_expire", code);
-    trace_field_int("entry_id", (long long)idx + 1);
-    trace_field_int("proto", (long long)original.proto);
-    trace_tuple_field("tuple", &original);
-    trace_field_str("reason", reason);
-    trace_commit();
     unlink_entry(idx);
 }
 
-static void purge_expired(uint64_t now, const char *code)
+static void purge_expired(uint64_t now)
 {
     int i;
 
     for (i = 0; i < NAT_MAX_ENTRIES; i++) {
         if (nat_entries[i].used && nat_entries[i].expires_at_ms <= now)
-            expire_entry(i, "timeout", code);
+            expire_entry(i);
     }
 }
 
@@ -291,7 +230,7 @@ bool nat_lookup_outbound(const struct flow_tuple *key, struct nat_entry **out)
             continue;
         }
         if (e->expires_at_ms <= now) {
-            expire_entry(idx, "timeout", "nat-lookup");
+            expire_entry(idx);
             idx = next;
             continue;
         }
@@ -325,7 +264,7 @@ struct nat_entry *nat_lookup_reply(const struct flow_tuple *key)
             continue;
         }
         if (e->expires_at_ms <= now) {
-            expire_entry(idx, "timeout", "nat-lookup");
+            expire_entry(idx);
             idx = next;
             continue;
         }
@@ -368,7 +307,7 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
         return false;
 
     /* Reclaim timed-out mappings before checking port ownership. */
-    purge_expired(now_ms(), "nat-lookup");
+    purge_expired(now_ms());
 
     /* @step nat-port-preferred */
     if (preferred >= nat_cfg.port_min && preferred <= nat_cfg.port_max &&
@@ -388,8 +327,7 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
 }
 /* @endview */
 
-static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt,
-                            const char **reason)
+static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt)
 {
     const uint8_t *ip_bytes;
     uint8_t ver_ihl;
@@ -400,48 +338,40 @@ static bool parse_udp_frame(struct br_frame *f, struct nat_packet *pkt,
     uint16_t udp_len;
     uint8_t *udp;
 
-    *reason = NULL;
     if (f == NULL || f->data == NULL ||
         f->len < ETH_HLEN + sizeof(struct ipv4_hdr)) {
-        *reason = "malformed";
         return false;
     }
 
     ip_bytes = f->data + ETH_HLEN;
     ver_ihl = ip_bytes[0];
     if ((ver_ihl >> 4) != 4) {
-        *reason = "malformed";
         return false;
     }
     ihl = (uint8_t)(ver_ihl & 0x0f);
     total_len = rd16(ip_bytes + 2);
     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
         f->len < (size_t)ETH_HLEN + total_len) {
-        *reason = "malformed";
         return false;
     }
 
     frag_off = rd16(ip_bytes + 6);
     if ((frag_off & 0x3fff) != 0) {
-        *reason = "fragment";
         return false;
     }
 
     proto = ip_bytes[9];
     if (proto != IPPROTO_UDP) {
-        *reason = "unsupported_proto";
         return false;
     }
 
     if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN) {
-        *reason = "malformed";
         return false;
     }
     udp = f->data + ETH_HLEN + (size_t)ihl * 4;
     udp_len = rd16(udp + 4);
     if (udp_len < UDP_HLEN ||
         udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4))) {
-        *reason = "malformed";
         return false;
     }
 
@@ -460,7 +390,6 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
                   enum nat_zone out_zone)
 {
     struct nat_packet pkt;
-    const char *reason = NULL;
     const struct svi *wan;
     struct nat_entry *e = NULL;
     struct flow_tuple original;
@@ -476,21 +405,12 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
         return false;
 
     /* @step nat-parse */
-    if (!parse_udp_frame(f, &pkt, &reason)) {
-        trace_drop(f->id, "out", reason != NULL ? reason : "malformed");
+    if (!parse_udp_frame(f, &pkt))
         return false;
-    }
     original = pkt.tuple;
     now = now_ms();
 
     hit = nat_lookup_outbound(&original, &e);
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_outbound_lookup", "nat-outbound");
-    trace_field_int("id", (long long)f->id);
-    trace_field_str("dir", "out");
-    trace_tuple_field("tuple", &original);
-    trace_field_bool("hit", hit);
-    trace_commit();
 
     if (hit) {
         /* @step nat-outbound-hit */
@@ -500,37 +420,21 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 
     /* @step nat-create */
     wan = l3_svi_for_vid(NAT_WAN_VID);
-    if (wan == NULL) {
-        trace_drop(f->id, "out", "no_mapping");
+    if (wan == NULL)
         return false;
-    }
 
     slot = find_free_entry();
     if (slot < 0) {
-        purge_expired(now, "nat-age");
+        purge_expired(now);
         slot = find_free_entry();
     }
-    if (slot < 0) {
-        trace_drop(f->id, "out", "table_full");
+    if (slot < 0)
         return false;
-    }
 
     allocated = nat_allocate_port(original.proto, wan->ip, original.src_port,
                                   &port);
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_alloc", "nat-alloc");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("proto", (long long)original.proto);
-    trace_field_int("requested_port", (long long)original.src_port);
-    trace_field_int("public_ip", (long long)wan->ip);
-    trace_field_int("allocated_port", allocated ? (long long)port : 0);
-    trace_field_bool("ok", allocated);
-    trace_field_str("reason", allocated ? "ok" : "port_exhausted");
-    trace_commit();
-    if (!allocated) {
-        trace_drop(f->id, "out", "port_exhausted");
+    if (!allocated)
         return false;
-    }
 
     e = &nat_entries[slot];
     memset(e, 0, sizeof(*e));
@@ -558,15 +462,6 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
         reply_buckets[rb] = slot;
     }
 
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_insert", "nat-outbound");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("entry_id", (long long)slot + 1);
-    trace_tuple_field("original", &e->original);
-    trace_tuple_field("translated", &e->translated);
-    trace_field_int("public_port", (long long)port);
-    trace_commit();
-
     nat_snat(f, e);
     return true;
 }
@@ -576,31 +471,18 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 bool nat_inbound(struct br_frame *f)
 {
     struct nat_packet pkt;
-    const char *reason = NULL;
     struct nat_entry *e;
-    bool hit;
 
     if (f == NULL || f->data == NULL)
         return false;
 
     /* @step nat-inbound-parse */
-    if (!parse_udp_frame(f, &pkt, &reason)) {
-        trace_drop(f->id, "in", reason != NULL ? reason : "malformed");
+    if (!parse_udp_frame(f, &pkt))
         return false;
-    }
 
     /* @step nat-inbound-lookup */
     e = nat_lookup_reply(&pkt.tuple);
-    hit = e != NULL;
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_inbound_lookup", "nat-inbound");
-    trace_field_int("id", (long long)f->id);
-    trace_tuple_field("tuple", &pkt.tuple);
-    trace_field_bool("hit", hit);
-    trace_field_str("reason", hit ? "ok" : "no_mapping");
-    trace_commit();
-
-    if (!hit)
+    if (e == NULL)
         return false;
     /* @step nat-inbound-reverse */
     nat_reverse(f, e);
@@ -670,13 +552,6 @@ void nat_snat(struct br_frame *f, const struct nat_entry *e)
     /* @step nat-checksum */
     update_udp_checksum(ip, udp);
 
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_translate", "nat-snat");
-    trace_field_int("id", (long long)f->id);
-    trace_field_str("dir", "out");
-    trace_tuple_field("tuple_before", &e->original);
-    trace_tuple_field("tuple_after", &e->translated);
-    trace_commit();
 }
 /* @endview */
 
@@ -686,8 +561,6 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
     uint8_t *ip;
     uint8_t *udp;
     uint8_t ihl;
-    struct flow_tuple before;
-    struct flow_tuple after;
 
     if (f == NULL || f->data == NULL || e == NULL ||
         f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
@@ -705,15 +578,6 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
     /* @step nat-checksum */
     update_udp_checksum(ip, udp);
 
-    before = reverse_tuple(&e->translated);
-    after = reverse_tuple(&e->original);
-    /* Trace (animation/debug only; not required in the answer). */
-    trace_event("nat_translate", "nat-reverse");
-    trace_field_int("id", (long long)f->id);
-    trace_field_str("dir", "in");
-    trace_tuple_field("tuple_before", &before);
-    trace_tuple_field("tuple_after", &after);
-    trace_commit();
 }
 /* @endview */
 
@@ -721,7 +585,7 @@ void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 void nat_age(uint64_t now)
 {
     /* @step nat-expire-scan */
-    purge_expired(now, "nat-age");
+    purge_expired(now);
 }
 /* @endview */
 

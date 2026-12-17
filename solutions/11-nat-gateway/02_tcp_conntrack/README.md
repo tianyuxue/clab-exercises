@@ -31,11 +31,12 @@
   返回 `true`。
 - **超时表**：`CT_UDP → udp`，`CT_NEW → syn`，`CT_ESTABLISHED → est`，`CT_FIN_SEEN → fin`，
   `CT_CLOSED → closed`，`CT_RESET → rst`；`NULL` 返回 0。
-- **过期与 trace**：`ct_expire()` 扫描 `used && expires_at_ms <= now_ms` 的条目，先发
-  `ct_expire`（`entry_id`、`proto`、`tuple` 为
-  `udp|tcp:src_ip:src_port->dst_ip:dst_port`、`reason="timeout"`），调用 `ct_remove()`
-  后发 `ct_destroy`（`entry_id`、`reason="timeout"`）。`ct_lookup`、`ct_create`、`ct_state`
-  由框架 `nat.c` 产生（`ct_create` 含 `state`，`ct_state` 仅在状态/FIN 位变化时产生）。
+- **过期与 trace**：`src/conntrack.c` 是纯答案，`ct_expire()` 扫描
+  `used && expires_at_ms <= now_ms` 的条目并调用 `ct_remove()`；动画需要的
+  `ct_expire` / `ct_destroy` trace 在 `trace/conntrack.c.patch` 中（`entry_id`、`proto`、
+  `tuple` 为 `udp|tcp:src_ip:src_port->dst_ip:dst_port`、`reason="timeout"`）。
+  `ct_lookup`、`ct_create`、`ct_state` 由框架 `nat.c` 产生（`ct_create` 含 `state`，
+  `ct_state` 仅在状态/FIN 位变化时产生）。
 - **代码标记**：保留 spec §7.2 的 `@view` 标记：`ct_init`、`ct_lookup_original`、
   `ct_lookup_reply`、`ct_insert`、`ct_remove`、`ct_update`、`ct_expire`。
 
@@ -65,13 +66,22 @@ make && sh tests/run.sh  # 输出 conntrack test ok；骨架输出 7 test(s) fai
 校验和、双向数据保持连接、FIN 双向关闭与等待回收、RST 超时与源端口复用、孤立
 ACK/FIN/RST/SYN-ACK 发送后未发往 WAN、同源端口连续两次 SYN 共用同一个公网端口、UDP
 回包/并发/超时回归、同源端口 TCP 并发分配 41000/41001 不串包。判分不检查 trace；
-`tests/run.sh` 的 C 单元测试覆盖双索引、TCP 状态机、RST、过期和超时表。参考实现的 trace
-仍保留给动画与调试。
+`tests/run.sh` 的 C 单元测试覆盖双索引、TCP 状态机、RST、过期和超时表。动画需要的
+`ct_expire` / `ct_destroy` trace 在 `trace/conntrack.c.patch` 中，判分和纯答案不依赖它。
+
+## 动画 trace 补丁
+
+抓动画 trace 时，在纯答案副本上应用补丁：
+
+```sh
+cp solutions/11-nat-gateway/02_tcp_conntrack/src/conntrack.c /tmp/conntrack.c
+patch /tmp/conntrack.c < solutions/11-nat-gateway/02_tcp_conntrack/trace/conntrack.c.patch
+```
 
 手动观察（先 `./verify.sh --keep`，再按练习 README 启动拓扑；或用 `clablings run`）：
 
 ```sh
-# 查看 Conntrack 事件（JSONL，可用 jq）
+# 查看 Conntrack 事件（JSONL，可用 jq；需先应用 trace/conntrack.c.patch）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"ct_(lookup|create|state|expire|destroy)\"" /tmp/trace.jsonl'
 
 # WAN 口 TCP 转换（42000 在范围外，按规则分配 41000）

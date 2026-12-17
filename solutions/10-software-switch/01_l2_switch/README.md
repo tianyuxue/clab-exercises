@@ -5,11 +5,23 @@
 
 ## 文件
 
-- `src/br_fdb.c`：`br_fdb_update()`、`br_fdb_find()`。
-- `src/br_forward.c`：`br_handle_frame_finish()`、`br_flood()`。
+- `src/br_fdb.c`：`br_fdb_update()`、`br_fdb_find()`，纯答案，不含 trace。
+- `src/br_forward.c`：`br_handle_frame_finish()`、`br_flood()`，纯答案，不含 trace。
+- `trace/br_fdb.c.patch`：动画/调试用 trace 插桩补丁，仅用于应用在纯答案副本上。
 
-两个文件与练习目录 `chapters/10-software-switch/exercises/01_l2_switch/src/` 同名，覆盖即可。
+两个源码与练习目录 `chapters/10-software-switch/exercises/01_l2_switch/src/` 同名，覆盖即可。
 `src/main.c`、`src/br_private.h` 是框架，不需要改。
+
+## 动画 trace 补丁
+
+`src/` 保持纯答案，`verify.sh` 和代码视图都使用它。需要抓动画 trace 时，在副本上应用补丁：
+
+```sh
+cp solutions/10-software-switch/01_l2_switch/src/br_fdb.c /tmp/br_fdb.c
+patch /tmp/br_fdb.c < solutions/10-software-switch/01_l2_switch/trace/br_fdb.c.patch
+```
+
+补丁只增加 `fdb_learn` / `fdb_lookup` 的 trace 输出；`br_forward.c` 没有需要插桩的 trace。
 
 ## 实现要点
 

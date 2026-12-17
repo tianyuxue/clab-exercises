@@ -15,6 +15,14 @@
 `l2_send_vlan()` 和 `l2_emit()`；收包、VLAN 准入、二层转发沿用第一题。源 MAC 由
 `main.c` 在分流前统一调用 `l2_learn()`，二层转发不再重复学习。
 
+`src/l3.c` 是纯答案，不含 trace；`verify.sh` 和视频代码视图都使用它。动画/调试需要的
+trace 事件在 `trace/l3.c.patch` 里，抓 trace 时在副本上应用：
+
+```sh
+cp solutions/10-software-switch/02_l3_switch/src/l3.c /tmp/l3.c
+patch /tmp/l3.c < solutions/10-software-switch/02_l3_switch/trace/l3.c.patch
+```
+
 验证：
 
 ```sh

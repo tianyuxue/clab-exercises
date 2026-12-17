@@ -102,9 +102,10 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 
 ## Trace（动画/参考实现）
 
-`--trace` 和 `/tmp/trace.jsonl` 由框架与参考实现输出，用于动画和调试。学员实现
-`conntrack.c` 时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现的 trace
-约定见 `solutions/11-nat-gateway/02_tcp_conntrack/README.md`。
+框架会按 `--trace` 输出事件；参考实现内部的 `ct_expire` / `ct_destroy` 事件放在
+`solutions/11-nat-gateway/02_tcp_conntrack/trace/conntrack.c.patch` 中，仅供动画和调试使用。
+学员实现 `conntrack.c` 时**不需要**产生任何 trace 事件，判分断言也不检查 trace。参考实现
+的 trace 约定见 `solutions/11-nat-gateway/02_tcp_conntrack/README.md`。
 
 ## 常见坑
 
@@ -125,13 +126,14 @@ sh tests/run.sh         # C 单元测试：双索引、UDP 刷新、TCP 状态�
 ```
 
 `clablings` 会构建并下发到 `sw`，以实验超时环境变量和端口范围 41000–41999 启动，日志在
-`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。参考实现还会写
-`/tmp/trace.jsonl`，学员代码可以忽略。
+`/tmp/nat-gateway.log`，抓包为 `/tmp/eth1.pcap` … `/tmp/eth4.pcap`。框架会按 `--trace`
+写 `/tmp/trace.jsonl`；参考实现的 `ct_expire` / `ct_destroy` 需要应用
+`trace/conntrack.c.patch`，学员代码可以忽略。
 
 手动观察：
 
 ```sh
-# 查看参考实现的 Conntrack trace 事件（可选）
+# 查看参考实现的 Conntrack trace 事件（可选；需先应用 trace/conntrack.c.patch）
 docker exec <sw> sh -c 'grep -E "\"ev\":\"ct_(lookup|create|state|expire|destroy)\"" /tmp/trace.jsonl'
 
 # 查看 WAN 侧 TCP 转换
