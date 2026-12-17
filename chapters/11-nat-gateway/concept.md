@@ -49,6 +49,14 @@ WAN → LAN 入方向：
 
 表的演进是两期的主线。第一期条目保存 `original`、`translated` 和过期时间，正反向各挂一条哈希链；第二期改成 `original`、`reply`、`nat_binding`、`state`、两个方向的 FIN 位和状态相关超时，UDP 以 `CT_UDP` 状态继续留在同一张 Conntrack 表里。端口分配规则两期一致：优先保留原源端口，否则在范围内顺序找第一个空闲端口，占用按键 `(proto, public_ip, public_port)` 全局唯一。
 
+## 框架定位与后续演进
+
+NAT 是路由器、防火墙这类边界设备上的有状态功能，不是 L2 交换或纯 L3 转发的核心职责。本章直接复用上一章三层交换机的 `l2.c` / `l3.c` 作为转发底座，让 `sw` 同时扮演 VLAN10/VLAN20 的网关和 LAN/WAN 边界网关。这层复用只减少重复代码，不改变 NAT 的原理。
+
+当前把 WAN 做成直连网段 `203.0.113.0/24`，`l3_forward()` 查完路由就能对目的地址做 ARP，不需要下一跳。路由器实验里会补上的部分——routed port / 子接口、静态路由和默认路由、下一跳 ARP、多路由器/transit 链路——这里先省掉，把注意力留给映射表、正反向查表、端口分配、校验和和超时。以后做路由器实验时，仍从同一套 L2/L3 骨架演进；到时 NAT 调用会跟着路由器转发模型迁移到出口/入口边界，`nat.c` / `conntrack.c` 的核心逻辑可以继续复用。
+
+代码边界保持现状：`l2.c` 只做二层交换；`l3.c` 里的 NAT 调用只有 WAN 入向的 `nat_inbound()` 和 LAN → WAN 出向的 `nat_outbound()`，都放在转发路径的固定位置；状态表、端口分配和改写都在 `nat.c`（第二期迁到 `conntrack.c` + `nat.c`）。`l3.c` 目前直接调用 NAT，没有通用 `gateway_ops` 策略接口。等后面做防火墙、ACL 网关、LB 实验，或者 overlay 网络计划里确实需要把多种边界策略挂到同一套转发路径上时，再抽出可插拔的策略接口；现在只有一种网关策略，提前抽象只会多一层间接调用，增加学员阅读负担。
+
 ## 实验边界
 
 拓扑里有 `sw`、h1、h2、h3 和 srv。h1/h2 在 VLAN 10，h3 在 VLAN 20（用于验证 LAN → LAN 路由不做 NAT），srv 在 VLAN 30 的 WAN 侧，运行 UDP echo `9070` 和 TCP echo `8080`。交换机的端口、VLAN、SVI、zone、三层转发、校验和工具和 trace 都在框架里；第一题只改 `src/nat.c`，第二题只改 `src/conntrack.c`。不实现 Basic NAT、DNAT、端口转发、ICMP 转换、分片、IPv6、多 WAN 口、多线程或完整 TCP 协议栈状态机。

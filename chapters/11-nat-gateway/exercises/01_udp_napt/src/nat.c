@@ -284,17 +284,17 @@ static bool __attribute__((unused)) port_in_use(uint8_t proto,
 }
 
 /* @view nat_allocate_port */
+/*
+ * TODO: enforce global uniqueness of (proto, public_ip, public_port)
+ * across all valid entries, ignoring remote endpoints. Expired entries can
+ * be reclaimed with purge_expired(now_ms()); use port_in_use() to test a
+ * candidate port. If `preferred` is in [nat_cfg.port_min, nat_cfg.port_max]
+ * and free, use it; otherwise scan that range in order for the first free
+ * port. Return false on exhaustion.
+ */
 bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
                        uint16_t *port_out)
 {
-    /*
-     * TODO: enforce global uniqueness of (proto, public_ip, public_port)
-     * across all valid entries, ignoring remote endpoints. Expired entries can
-     * be reclaimed with purge_expired(now_ms()); use port_in_use() to test a
-     * candidate port. If `preferred` is in [nat_cfg.port_min, nat_cfg.port_max]
-     * and free, use it; otherwise scan that range in order for the first free
-     * port. Return false on exhaustion.
-     */
     (void)proto;
     (void)public_ip;
     (void)preferred;
@@ -304,19 +304,19 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
 /* @endview */
 
 /* @view nat_outbound */
+/*
+ * TODO: only NAT when in_zone == LAN && out_zone == WAN. Parse IPv4
+ * (ihl >= 5, total_len bounds, reject fragments) and UDP; non-UDP or
+ * malformed packets are dropped. Build the original tuple, look up or
+ * create a mapping using the WAN SVI IP from
+ * l3_svi_for_vid(NAT_WAN_VID)->ip and nat_allocate_port(). On a miss use
+ * find_free_entry()/purge_expired(), fill the nat_entry fields
+ * (original/translated/used), call entry_refresh() and insert_entry().
+ * Finish with nat_snat(). Return false to drop.
+ */
 bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
                   enum nat_zone out_zone)
 {
-    /*
-     * TODO: only NAT when in_zone == LAN && out_zone == WAN. Parse IPv4
-     * (ihl >= 5, total_len bounds, reject fragments) and UDP; non-UDP or
-     * malformed packets are dropped. Build the original tuple, look up or
-     * create a mapping using the WAN SVI IP from
-     * l3_svi_for_vid(NAT_WAN_VID)->ip and nat_allocate_port(). On a miss use
-     * find_free_entry()/purge_expired(), fill the nat_entry fields
-     * (original/translated/used), call entry_refresh() and insert_entry().
-     * Finish with nat_snat(). Return false to drop.
-     */
     (void)f;
     (void)in_zone;
     (void)out_zone;
@@ -325,42 +325,42 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 /* @endview */
 
 /* @view nat_inbound */
+/*
+ * TODO: parse the WAN inbound IPv4/UDP tuple, build the reply lookup key
+ * and call nat_lookup_reply(). On hit call nat_reverse() and return true;
+ * on miss leave the frame untouched and return false (the L3 framework
+ * drops it when appropriate). Malformed/unmapped packets return false
+ * without rewriting.
+ */
 bool nat_inbound(struct br_frame *f)
 {
-    /*
-     * TODO: parse the WAN inbound IPv4/UDP tuple, build the reply lookup key
-     * and call nat_lookup_reply(). On hit call nat_reverse() and return true;
-     * on miss leave the frame untouched and return false (the L3 framework
-     * drops it when appropriate). Malformed/unmapped packets return false
-     * without rewriting.
-     */
     (void)f;
     return false;
 }
 /* @endview */
 
 /* @view nat_snat */
+/*
+ * TODO: rewrite IPv4 src to e->translated.src_ip and UDP src port to
+ * e->translated.src_port. Recompute the UDP checksum over the IPv4
+ * pseudo-header + UDP header + payload; keep an original checksum of
+ * 0x0000 unchanged. Do not compute the IPv4 header checksum here.
+ */
 void nat_snat(struct br_frame *f, const struct nat_entry *e)
 {
-    /*
-     * TODO: rewrite IPv4 src to e->translated.src_ip and UDP src port to
-     * e->translated.src_port. Recompute the UDP checksum over the IPv4
-     * pseudo-header + UDP header + payload; keep an original checksum of
-     * 0x0000 unchanged. Do not compute the IPv4 header checksum here.
-     */
     (void)f;
     (void)e;
 }
 /* @endview */
 
 /* @view nat_reverse */
+/*
+ * TODO: rewrite IPv4 dst to e->original.src_ip and UDP dst port to
+ * e->original.src_port. Recompute the UDP checksum the same way as
+ * nat_snat(); keep an original checksum of 0x0000 unchanged.
+ */
 void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 {
-    /*
-     * TODO: rewrite IPv4 dst to e->original.src_ip and UDP dst port to
-     * e->original.src_port. Recompute the UDP checksum the same way as
-     * nat_snat(); keep an original checksum of 0x0000 unchanged.
-     */
     (void)f;
     (void)e;
 }

@@ -2,6 +2,8 @@
 
 在第一期 UDP NAPT 的基础上实现**统一 Conntrack 表和 TCP 状态跟踪**，只修改 `src/conntrack.c`。
 
+> 本章复用三层交换机的转发框架，`sw` 同时扮演 VLAN 网关和 LAN/WAN 边界网关。NAT 是路由器/网关边界上的功能，WAN 直连是聚焦 NAT 原理的简化；框架定位和后续演进见 `../../concept.md` 的「框架定位与后续演进」。
+
 拓扑和地址与第一期相同：
 
 ```text
