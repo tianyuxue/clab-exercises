@@ -1,7 +1,10 @@
 # 01_udp_napt：参考实现
 
 `solutions/11-nat-gateway/01_udp_napt/src/nat.c` 是 `chapters/11-nat-gateway/exercises/01_udp_napt/src/nat.c`
-的完整参考实现。`verify.sh` 只覆盖/还原练习目录里的 `src/nat.c`，学员骨架保持失败状态。
+的完整参考实现。练习骨架已经提供表结构、双索引、哈希/查表/插入/摘链/过期回收和
+`nat_init()`；参考实现只补全 `nat_allocate_port()`、`nat_outbound()`、`nat_inbound()`、
+`nat_snat()`、`nat_reverse()` 五个 TODO。`verify.sh` 只覆盖/还原练习目录里的 `src/nat.c`，
+学员骨架保持失败状态。
 
 ## 实现要点
 

@@ -157,6 +157,20 @@ static int find_free_entry(void)
     return -1;
 }
 
+/* Prepend entry idx into both the forward and reverse hash indexes. */
+static void insert_entry(int idx)
+{
+    struct nat_entry *e = &nat_entries[idx];
+    struct flow_tuple reply_key = reverse_tuple(&e->translated);
+    int ob = (int)tuple_hash(&e->original);
+    int rb = (int)tuple_hash(&reply_key);
+
+    e->next_orig = orig_buckets[ob];
+    orig_buckets[ob] = idx;
+    e->next_reply = reply_buckets[rb];
+    reply_buckets[rb] = idx;
+}
+
 static bool parse_env_u32(const char *name, unsigned long min,
                           unsigned long max, unsigned long *out)
 {
@@ -448,19 +462,7 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
     entry_refresh(e, now);
 
     /* @step nat-insert */
-    {
-        int ob = (int)tuple_hash(&e->original);
-        int rb;
-        struct flow_tuple reply_key;
-
-        e->next_orig = orig_buckets[ob];
-        orig_buckets[ob] = slot;
-
-        reply_key = reverse_tuple(&e->translated);
-        rb = (int)tuple_hash(&reply_key);
-        e->next_reply = reply_buckets[rb];
-        reply_buckets[rb] = slot;
-    }
+    insert_entry(slot);
 
     nat_snat(f, e);
     return true;

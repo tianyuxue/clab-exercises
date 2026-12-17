@@ -102,7 +102,7 @@
      }
  }
  
-@@ -230,7 +291,7 @@
+@@ -244,7 +305,7 @@
              continue;
          }
          if (e->expires_at_ms <= now) {
@@ -111,7 +111,7 @@
              idx = next;
              continue;
          }
-@@ -264,7 +325,7 @@
+@@ -278,7 +339,7 @@
              continue;
          }
          if (e->expires_at_ms <= now) {
@@ -120,7 +120,7 @@
              idx = next;
              continue;
          }
-@@ -307,7 +368,7 @@
+@@ -321,7 +382,7 @@
          return false;
  
      /* Reclaim timed-out mappings before checking port ownership. */
@@ -129,7 +129,7 @@
  
      /* @step nat-port-preferred */
      if (preferred >= nat_cfg.port_min && preferred <= nat_cfg.port_max &&
-@@ -327,7 +388,8 @@
+@@ -341,7 +402,8 @@
  }
  /* @endview */
  
@@ -139,7 +139,7 @@
  {
      const uint8_t *ip_bytes;
      uint8_t ver_ihl;
-@@ -338,40 +400,48 @@
+@@ -352,40 +414,48 @@
      uint16_t udp_len;
      uint8_t *udp;
  
@@ -188,7 +188,7 @@
          return false;
      }
  
-@@ -390,6 +460,7 @@
+@@ -404,6 +474,7 @@
                    enum nat_zone out_zone)
  {
      struct nat_packet pkt;
@@ -196,7 +196,7 @@
      const struct svi *wan;
      struct nat_entry *e = NULL;
      struct flow_tuple original;
-@@ -405,12 +476,21 @@
+@@ -419,12 +490,21 @@
          return false;
  
      /* @step nat-parse */
@@ -219,7 +219,7 @@
  
      if (hit) {
          /* @step nat-outbound-hit */
-@@ -420,21 +500,37 @@
+@@ -434,21 +514,37 @@
  
      /* @step nat-create */
      wan = l3_svi_for_vid(NAT_WAN_VID);
@@ -261,9 +261,9 @@
  
      e = &nat_entries[slot];
      memset(e, 0, sizeof(*e));
-@@ -462,6 +558,15 @@
-         reply_buckets[rb] = slot;
-     }
+@@ -464,6 +560,15 @@
+     /* @step nat-insert */
+     insert_entry(slot);
  
 +    /* Trace (animation/debug only; not required in the answer). */
 +    trace_event("nat_insert", "nat-outbound");
@@ -277,7 +277,7 @@
      nat_snat(f, e);
      return true;
  }
-@@ -471,18 +576,31 @@
+@@ -473,18 +578,31 @@
  bool nat_inbound(struct br_frame *f)
  {
      struct nat_packet pkt;
@@ -311,7 +311,7 @@
          return false;
      /* @step nat-inbound-reverse */
      nat_reverse(f, e);
-@@ -552,6 +670,13 @@
+@@ -554,6 +672,13 @@
      /* @step nat-checksum */
      update_udp_checksum(ip, udp);
  
@@ -325,7 +325,7 @@
  }
  /* @endview */
  
-@@ -561,6 +686,8 @@
+@@ -563,6 +688,8 @@
      uint8_t *ip;
      uint8_t *udp;
      uint8_t ihl;
@@ -334,7 +334,7 @@
  
      if (f == NULL || f->data == NULL || e == NULL ||
          f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
-@@ -578,6 +705,15 @@
+@@ -580,6 +707,15 @@
      /* @step nat-checksum */
      update_udp_checksum(ip, udp);
  
@@ -350,7 +350,7 @@
  }
  /* @endview */
  
-@@ -585,7 +721,7 @@
+@@ -587,7 +723,7 @@
  void nat_age(uint64_t now)
  {
      /* @step nat-expire-scan */

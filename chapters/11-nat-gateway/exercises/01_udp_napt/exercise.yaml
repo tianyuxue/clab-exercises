@@ -8,7 +8,7 @@ hints:
   - "正向 key 是 SNAT 前的 original 五元组；反向 key 是 reverse(translated)，必须逐字段比较协议、远端 IP/端口和公网 IP/端口。"
   - "公网端口占用键是 (proto, public_ip, public_port)，优先保留落在范围内的源端口，冲突时从 port_min 顺序找第一个空闲端口。"
   - "先改 IPv4 地址和 UDP 端口，再按伪首部完整重算 UDP checksum；原 checksum 为 0 时保持 0。IPv4 头 checksum 由框架在 TTL 递减后计算。"
-  - "过期或删除条目时必须同时从正向和反向哈希链摘除，端口才会被真正回收。"
+  - "骨架已经提供表结构、哈希/查表、插入/摘链、过期回收和 nat_init；直接使用提供的 helper，不要重写数据结构。"
 build:
   image: gcc:13
   command: make
@@ -26,7 +26,7 @@ assertions:
     layer: control-plane
     source: src/nat.c
     not_contains: "I AM NOT DONE"
-    hint: 十个函数写好后删掉 "// I AM NOT DONE" 这一行。
+    hint: 五个 TODO 函数写好后删掉 "// I AM NOT DONE" 这一行。
   - name: h1 通过 UDP SNAT 收到 echo 回包
     type: exec
     layer: data-plane

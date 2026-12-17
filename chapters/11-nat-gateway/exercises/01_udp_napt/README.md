@@ -18,35 +18,38 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
 
 ## 只改一个文件
 
-`src/nat.c` 里有 10 个函数，`src/nat.h` 固定了数据结构和接口，其它框架文件不要修改：
+`src/nat.c` 的骨架已经给出固定条目池、双哈希索引、哈希/查表/插入/摘链/过期回收、`nat_init()`、`nat_age()` 和 `nat_snapshot()` 等表管理代码；你只需要实现下面 5 个 TODO 函数，`src/nat.h` 固定了接口，其它框架文件不要修改：
 
 | 函数 | 职责 |
 |---|---|
-| `nat_init()` | 读取 `NAT_UDP_TIMEOUT_SEC`、`NAT_PORT_MIN`、`NAT_PORT_MAX`（缺省 `120`、`41000`、`41999`），清空条目池、双哈希桶和计数器 |
-| `nat_lookup_outbound()` | 用 `original` 五元组查正向索引；命中刷新 `last_seen_ms`、`expires_at_ms` |
-| `nat_lookup_reply()` | 用 `reverse(translated)` 查反向索引；命中刷新时间 |
 | `nat_allocate_port()` | 按全局唯一规则分配公网端口，写回 `port_out` |
 | `nat_outbound()` | LAN → WAN 编排：校验 zone、解析 IPv4/UDP、查表或建表、调用 `nat_snat()`；失败返回 `false` 丢包 |
 | `nat_inbound()` | WAN → LAN 解析 IPv4/UDP，查反向索引；命中调用 `nat_reverse()` 返回 `true`，未命中不改包返回 `false` |
 | `nat_snat()` | 改写 IPv4 源地址、UDP 源端口和 UDP 校验和 |
 | `nat_reverse()` | 改写 IPv4 目的地址、UDP 目的端口和 UDP 校验和 |
-| `nat_age()` | 扫描并删除 `expires_at_ms <= now_ms` 的条目，同时从正反向索引摘除 |
-| `nat_snapshot()` | 导出当前有效条目，供测试、调试和断言观察 |
 
 ## 数据结构和双索引
 
 - 固定条目池 `nat_entries[NAT_MAX_ENTRIES]`（256），两个桶数组
   `orig_buckets[NAT_HASH_BUCKETS]` 和 `reply_buckets[NAT_HASH_BUCKETS]`（64），
-  桶头存条目下标，`-1` 表示空。
+  桶头存条目下标，`-1` 表示空；运行时配置在 `nat_cfg`。
 - 每个条目用 `next_orig` / `next_reply` 同时挂在两条哈希链上。删除或过期时
-  **必须同时从两个索引摘除**，否则反向查表会命中已释放条目，端口也会泄漏。
+  会同时从两个索引摘除。
 - 正向 key 是 `original`：`(proto, 内网源 IP:源端口, 远端目的 IP:目的端口)`。
 - `translated` 是把 `original` 的源端替换成 `(WAN SVI 公网 IP, 公网端口)` 得到。
 - 反向 key 是 `reverse(translated)`：`(proto, 远端目的 IP:目的端口, 公网 IP:公网端口)`。
-  比较必须逐字段完整比较，不能只按公网端口查表，否则伪造源地址/源端口也能命中。
-- 哈希可用对 tuple 各字段固定顺序做的 FNV-1a；比较逐字段完整相等。
+- 哈希使用对 tuple 各字段固定顺序做的 FNV-1a；比较逐字段完整相等。
 - 查表时按 `now_ms()` 做惰性过期；主循环每轮还调用 `nat_age(now_ms())`。
 - 表满时先清理过期条目；仍然满就拒绝新建并丢弃，不淘汰活动条目。
+
+骨架里已经提供、可以直接使用：
+
+- 存储：`nat_entries[]`、`orig_buckets[]`、`reply_buckets[]`、`nat_cfg`
+- 元组/哈希：`tuple_equal()`、`reverse_tuple()`、`tuple_hash()`、`entry_refresh()`
+- 索引/生命周期：`insert_entry()`、`unlink_entry()`、`expire_entry()`、
+  `purge_expired()`、`find_free_entry()`、`port_in_use()`
+- 表接口与初始化：`nat_init()`、`nat_lookup_outbound()`、`nat_lookup_reply()`、
+  `nat_age()`、`nat_snapshot()`
 
 ## 端口分配规则
 
@@ -85,8 +88,8 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
   或只按源端口做 key。
 - **校验和顺序**：先完成 IPv4 地址和 UDP 端口的全部改写，再重算 UDP 校验和；IPv4
   头校验和由 `l3_forward()` 在 TTL 递减后计算，别在 NAT 里提前算最终值。
-- **表删除只摘一个索引**：过期后反向索引还可能命中；`nat_age()`、惰性过期和重建
-  都要保持两处一致。
+- **命中已有映射时不要重新分配端口或插入新表项**：只有 `nat_lookup_outbound()`
+  未命中时才调用 `nat_allocate_port()`、填表项并 `insert_entry()`。
 - **按目的 IP 是否“像公网”决定 NAT**：应只看入 zone / 出 zone 和协议；LAN → LAN
   （h1 ↔ h3）不能做 SNAT。
 
