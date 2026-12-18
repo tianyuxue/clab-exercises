@@ -2,27 +2,21 @@
 
 `solutions/11-nat-gateway/02_tcp_conntrack/src/conntrack.c` 是
 `chapters/11-nat-gateway/exercises/02_tcp_conntrack/src/conntrack.c` 的完整参考实现。
+表脚手架（条目池、哈希桶、查表、增删、过期和快照）由框架 `src/ct_table.c` 提供；
+参考答案只实现 `ct_outbound()`、`ct_inbound()`、`ct_update()` 和 `ct_timeout_ms()`。
 `verify.sh` 只覆盖/还原练习目录里的 `src/conntrack.c`，学员骨架保持失败状态。
 
 ## 实现要点
 
-- **固定条目池与双索引**：定义 `struct conntrack_entry ct_entries[CT_MAX_ENTRIES]`（框架用
-  池下标 + 1 作为稳定的 trace `entry_id`），`orig_buckets[64]` 按 `original` 索引，
-  `reply_buckets[64]` 按 `reply` 索引；`ct_insert()` 一次把同一条目挂入两条链，
-  `ct_remove()` 安全地从两条链同时摘除（对已 `ct_alloc()` 但未插入的保留条目也安全）。
-- **哈希与完整比较**：FNV-1a 按固定顺序对 `proto / src_ip / dst_ip / src_port / dst_port`
-  的网络字节序字段计算；正向、反向查表均逐字段比较完整五元组，只按公网端口匹配会被拒绝。
-- **配置**：`ct_init()` 读取 `NAT_UDP_TIMEOUT_SEC`（默认 120）和五个 TCP 状态超时
-  `NAT_TCP_SYN_TIMEOUT_SEC`（30）、`NAT_TCP_EST_TIMEOUT_SEC`（300）、
-  `NAT_TCP_FIN_TIMEOUT_SEC`（30）、`NAT_TCP_CLOSED_TIMEOUT_SEC`（10）、
-  `NAT_TCP_RST_TIMEOUT_SEC`（5）；只接受纯十进制且至少 1 秒、乘以 1000 不溢出 `uint32_t`
-  的值，非法或缺省回落默认值。同时清空条目池与两个桶数组。
-- **条目生命周期**：`ct_alloc()` 取第一个 `used == 0` 的槽，清零并置 `used = 1`、两个
-  next 指针为 `-1`；`ct_insert()` 标记 `used = 1` 并头插两个桶；`ct_remove()` 清
-  `used = 0` 并重置 next 指针，便于释放端口和复用槽位；`ct_snapshot()` 按池顺序导出
-  `used` 条目。因为 `conntrack.h` 的签名没有 `now` 参数（且单元测试只链接
-  `conntrack.c + trace.c`，不能引入 `now_ms()` 依赖），它不做时间过滤；主循环每轮调用
-  `ct_expire(now_ms())` 负责把过期条目摘除，与头文件注释和单元测试的合成时间戳保持一致。
+- **出方向决策**：`ct_outbound()` 先查 `original`；命中就 `ct_update()` 刷新并返回
+  `CT_OUTBOUND_HIT`。未命中时只允许 UDP 建 `CT_UDP`，TCP 只允许初始 SYN 建
+  `CT_NEW`（`SYN=1 && ACK=0 && RST=0 && FIN=0`），其他 TCP 返回
+  `CT_OUTBOUND_DROP_SYN`。新建前调用 `ct_expire(now_ms)` 和 `ct_alloc()`，再调用
+  `nat_allocate_port()`；端口耗尽时用 `ct_remove(e)` 释放预留槽位。填写
+  `original`、`reply = reverse(translated)`、`nat.public_ip/public_port`、初始状态和 FIN 位后
+  `ct_insert()`，再调用 `ct_update()` 刷新计时，返回 `CT_OUTBOUND_CREATED`。
+- **入方向决策**：`ct_inbound()` 只查 `reply`，未命中返回 `NULL`；命中后调用
+  `ct_update(e, CT_DIR_REPLY, ...)` 并返回条目，由 `nat.c` 做反向 NAT。
 - **TCP 简化状态机**：UDP 只刷新时间；TCP 中 `RST → CT_RESET`（终止态直到超时），`FIN`
   按方向独立置位 `original_fin_seen` / `reply_fin_seen`，单向 FIN 进入 `CT_FIN_SEEN`，
   双向 FIN 进入 `CT_CLOSED`，`CT_NEW` 收到返回方向 SYN+ACK 进入 `CT_ESTABLISHED`；
@@ -30,15 +24,16 @@
   `last_seen_ms = now_ms` 和 `expires_at_ms = now_ms + ct_timeout_ms(e)`；状态或 FIN 位变化
   返回 `true`。
 - **超时表**：`CT_UDP → udp`，`CT_NEW → syn`，`CT_ESTABLISHED → est`，`CT_FIN_SEEN → fin`，
-  `CT_CLOSED → closed`，`CT_RESET → rst`；`NULL` 返回 0。
-- **过期与 trace**：`src/conntrack.c` 是纯答案，`ct_expire()` 扫描
-  `used && expires_at_ms <= now_ms` 的条目并调用 `ct_remove()`；动画需要的
-  `ct_expire` / `ct_destroy` trace 在 `trace/conntrack.c.patch` 中（`entry_id`、`proto`、
-  `tuple` 为 `udp|tcp:src_ip:src_port->dst_ip:dst_port`、`reason="timeout"`）。
-  `ct_lookup`、`ct_create`、`ct_state` 由框架 `nat.c` 产生（`ct_create` 含 `state`，
-  `ct_state` 仅在状态/FIN 位变化时产生）。
-- **代码标记**：保留 spec §7.2 的 `@view` 标记：`ct_init`、`ct_lookup_original`、
-  `ct_lookup_reply`、`ct_insert`、`ct_remove`、`ct_update`、`ct_expire`。
+  `CT_CLOSED → closed`，`CT_RESET → rst`；`NULL` 返回 0；结果来自 `ct_timeout_cfg`。
+- **框架脚手架**：`ct_table.c` 提供 `ct_init()`、`tuple_equal()` / `tuple_bucket()`、
+  `ct_lookup_original()`、`ct_lookup_reply()`、`ct_alloc()`、`ct_insert()`、`ct_remove()`、
+  `ct_expire()` 和 `ct_snapshot()`；`nat_port.c` 提供端口配置和分配；`nat.c` 负责解析、
+  NAT 改写和 trace drop。
+- **Trace**：`ct_expire` / `ct_destroy` 由框架 `ct_table.c` 产生，`nat_translate` / `nat_drop`
+  由框架 `nat.c` 产生；参考答案的 `ct_lookup` / `ct_create` / `ct_state` / `nat_alloc`
+  事件在 `trace/conntrack.c.patch` 中，判分不检查 trace。
+- **代码标记**：`@view` 标记分布在 `conntrack.h`（类型）、`ct_table.c`（表脚手架）、
+  `nat.c`（NAT 改写）和 `conntrack.c`（`ct_outbound`、`ct_inbound`、`ct_update`）。
 
 > 端口示例说明：实验端口范围是 41000–41999，TCP 源端口 42000 不在范围内，按框架规则顺序
 > 分到公网端口 41000（h2 同源端口并发时为 41001）；WAN 侧 pcap 应看 `203.0.113.1:41000`。
@@ -103,8 +98,8 @@ print(s.recv(4096)); s.close()'
 
 ## 负向校准结果
 
-> 注：下列记录包含移除 trace 断言之前的历史校准；当前练习判分不再检查 trace，
-> FIN/RST 等状态机回归由 `tests/run.sh` 的 C 单元测试覆盖。
+> 注：下列记录包含重构前表脚手架仍在答案中的历史校准；当前表脚手架已移入 `ct_table.c`，
+> 练习判分不再检查 trace，FIN/RST 等状态机回归由 `tests/run.sh` 的 C 单元测试覆盖。
 
 以下每项只临时注入一处缺陷，运行对应用例确认失败，然后恢复参考实现并核对文件哈希。
 `conntrack.c` 参考基线 SHA-256：
@@ -129,9 +124,9 @@ print(s.recv(4096)); s.close()'
   LAN→LAN 误 SNAT 等框架/第一期条目在第一期 `solutions/11-nat-gateway/01_udp_napt/README.md`
   的负向校准中记录；第二期回归继续覆盖 UDP 路径（上表第 5、6 项）。
 - 孤立/非初始 TCP 报文：集成断言在 h1 用 raw socket 发送 ACK/FIN/RST/SYN-ACK 四个孤立
-  报文，并在 WAN pcap 确认它们没有被 SNAT 后转发；框架 `nat.c` 负责丢弃非初始 SYN。
+  报文，并在 WAN pcap 确认它们没有被 SNAT 后转发；`ct_outbound()` 负责丢弃非初始 SYN。
 - 重传 SYN：单元测试 `test_syn_retransmit_keeps_entry` 验证 `ct_lookup_original()` 命中
   同一 `CT_NEW` 表项且不新建第二条；集成断言用 raw socket 从同一源端口连续发送两次 SYN，
   检查 LAN/WAN pcap 中各有两个 SYN 且 WAN 公网源端口相同。
-- 表满/端口耗尽：由框架 `nat.c` 的 `table_full`/`port_exhausted` 路径防护；当前集成断言
-  未构造表满或端口范围耗尽的场景（属于框架路径，不在学员修改范围）。
+- 表满/端口耗尽：由 `ct_outbound()` 返回 DROP 状态后由框架记录 drop trace；当前集成断言
+  未构造表满或端口范围耗尽的场景。

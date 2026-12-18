@@ -1,15 +1,16 @@
 id: 02_tcp_conntrack
 title: 实现 Conntrack 与 TCP NAT
-brief: "把 UDP 映射表演进为统一的 Conntrack 表，补全 src/conntrack.c：正反向双哈希索引、TCP 简化状态机、UDP/TCP 状态相关超时、过期回收和快照；nat.c 已接入 ct_* 接口，只改 src/conntrack.c。"
+brief: "把 UDP 映射表演进为统一的 Conntrack 表，补全 src/conntrack.c：决定什么报文查表、建表、更新和回收，实现 TCP 简化状态机与状态相关超时；表脚手架和哈希索引由框架提供，只改 src/conntrack.c。"
 type: code-implement
 difficulty: 6
 timeout: 180s
 hints:
-  - "original 是出方向 SNAT 前的正向 key，reply 是入方向反向 NAT 前的反向 key；两者同时插入两个哈希桶，删除或过期时也必须同时摘除。"
-  - "ct_alloc() 返回条目池里第一个空闲条目并标记 used；表满返回 NULL，失败时调用 ct_remove() 释放未插入的保留条目。"
-  - "UDP 只刷新时间；TCP 初始 SYN 建 CT_NEW，返回方向 SYN-ACK 进入 CT_ESTABLISHED，RST 进入 CT_RESET，单向 FIN 进入 CT_FIN_SEEN，双向 FIN 后进入 CT_CLOSED。"
-  - "每次收包或状态变化后都按当前状态刷新 last_seen_ms 和 expires_at_ms = now + ct_timeout_ms(entry)。"
-  - "ct_expire() 从两个索引摘除过期条目并释放槽位，端口才能复用。"
+  - "出方向用 original 查 ct_lookup_original()，入方向用 reply 查 ct_lookup_reply()；新建时 reply = reverse(translated)，其中 translated 把源端替换为 (wan_ip, 公网端口)。"
+  - "ct_outbound() 未命中时，UDP 允许建 CT_UDP，TCP 只允许初始 SYN（SYN=1 && ACK=0 && RST=0 && FIN=0）建 CT_NEW；其他 TCP 报文返回 CT_OUTBOUND_DROP_SYN。"
+  - "新建前先 ct_expire(now_ms) 再 ct_alloc()；nat_allocate_port() 失败要用 ct_remove() 释放预留槽位，最后 ct_insert() 再 ct_update()。"
+  - "UDP 只刷新时间；TCP 返回方向 SYN-ACK 进入 CT_ESTABLISHED，RST 进入 CT_RESET，单向 FIN 进入 CT_FIN_SEEN，双向 FIN 后进入 CT_CLOSED。"
+  - "每次命中或新建后都按当前状态刷新 last_seen_ms 和 expires_at_ms = now + ct_timeout_ms(entry)。"
+  - "ct_inbound() 只查 reply，未命中返回 NULL，不能新建条目。"
 build:
   image: gcc:13
   command: make

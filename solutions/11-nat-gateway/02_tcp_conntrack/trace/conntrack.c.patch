@@ -1,11 +1,8 @@
 --- a/conntrack.c
 +++ b/conntrack.c
-@@ -1,9 +1,17 @@
- #include <errno.h>
+@@ -1,6 +1,14 @@
  #include <netinet/in.h>
 +#include <stdio.h>
- #include <stdlib.h>
- #include <string.h>
  
  #include "conntrack.h"
 +#include "trace.h"
@@ -16,10 +13,10 @@
 + * does not check trace output.
 + */
  
- #define CT_DEFAULT_UDP_SEC 120u
- #define CT_DEFAULT_SYN_SEC 30u
-@@ -79,6 +87,33 @@
-     return (unsigned int)(h % CT_HASH_BUCKETS);
+ static bool tcp_initial_syn(uint8_t flags)
+ {
+@@ -10,19 +18,144 @@
+            (flags & CT_TCP_FIN) == 0;
  }
  
 +static void fmt_ip(uint32_t ip, char *buf, size_t cap)
@@ -49,31 +46,165 @@
 +             (unsigned)t->src_port, dst, (unsigned)t->dst_port);
 +}
 +
- /* @view ct_init */
- void ct_init(void)
++static void trace_tuple_field(const char *key, const struct flow_tuple *t)
++{
++    char buf[96];
++
++    fmt_tuple(t, buf, sizeof(buf));
++    trace_field_str(key, buf);
++}
++
++static const char *ct_state_name(enum ct_state state)
++{
++    switch (state) {
++    case CT_UDP:
++        return "CT_UDP";
++    case CT_NEW:
++        return "CT_NEW";
++    case CT_ESTABLISHED:
++        return "CT_ESTABLISHED";
++    case CT_FIN_SEEN:
++        return "CT_FIN_SEEN";
++    case CT_CLOSED:
++        return "CT_CLOSED";
++    case CT_RESET:
++        return "CT_RESET";
++    }
++    return "CT_UNKNOWN";
++}
++
++static const char *ct_dir_name(enum ct_dir dir)
++{
++    return dir == CT_DIR_ORIGINAL ? "orig" : "reply";
++}
++
++static int ct_entry_id(const struct conntrack_entry *e)
++{
++    if (e == NULL)
++        return 0;
++    return (int)(e - ct_entries) + 1;
++}
++
++static void trace_ct_lookup(uint32_t id, enum ct_dir dir,
++                            const struct flow_tuple *tuple, bool hit,
++                            const struct conntrack_entry *e)
++{
++    trace_event("ct_lookup", "ct-lookup");
++    trace_field_int("id", (long long)id);
++    trace_field_str("dir", ct_dir_name(dir));
++    trace_tuple_field("tuple", tuple);
++    trace_field_bool("hit", hit);
++    trace_field_int("entry_id", (long long)ct_entry_id(e));
++    trace_commit();
++}
++
++static void trace_ct_create(uint32_t id, const struct conntrack_entry *e)
++{
++    trace_event("ct_create", "ct-create");
++    trace_field_int("id", (long long)id);
++    trace_field_int("entry_id", (long long)ct_entry_id(e));
++    trace_field_int("proto", (long long)e->original.proto);
++    trace_tuple_field("original", &e->original);
++    trace_tuple_field("reply", &e->reply);
++    trace_field_int("public_ip", (long long)e->nat.public_ip);
++    trace_field_int("public_port", (long long)e->nat.public_port);
++    trace_field_str("state", ct_state_name(e->state));
++    trace_commit();
++}
++
++static void trace_ct_state(uint32_t id, enum ct_dir dir,
++                           enum ct_state old_state,
++                           const struct conntrack_entry *e)
++{
++    trace_event("ct_state", "ct-state");
++    trace_field_int("id", (long long)id);
++    trace_field_int("entry_id", (long long)ct_entry_id(e));
++    trace_field_str("dir", ct_dir_name(dir));
++    trace_field_str("old_state", ct_state_name(old_state));
++    trace_field_str("new_state", ct_state_name(e->state));
++    trace_field_bool("original_fin_seen", e->original_fin_seen);
++    trace_field_bool("reply_fin_seen", e->reply_fin_seen);
++    trace_commit();
++}
++
++static void trace_ct_apply_update(struct conntrack_entry *e, enum ct_dir dir,
++                                  uint8_t tcp_flags, uint64_t now_ms,
++                                  uint32_t id)
++{
++    enum ct_state old_state = e->state;
++    bool old_original_fin = e->original_fin_seen;
++    bool old_reply_fin = e->reply_fin_seen;
++
++    ct_update(e, dir, tcp_flags, now_ms);
++    if (old_state != e->state ||
++        old_original_fin != e->original_fin_seen ||
++        old_reply_fin != e->reply_fin_seen) {
++        trace_ct_state(id, dir, old_state, e);
++    }
++}
++
+ /* @view ct_outbound */
+ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
+                                     uint8_t tcp_flags, uint32_t wan_ip,
+                                     uint64_t now_ms, uint32_t packet_id,
+                                     struct conntrack_entry **entry_out)
  {
-@@ -293,7 +328,24 @@
+-    (void)packet_id;
+     if (entry_out != NULL)
+         *entry_out = NULL;
  
-         if (!e->used || e->expires_at_ms > now_ms)
-             continue;
-+
-+        /* Trace (animation/debug only; not required in the answer). */
-+        char tuple[96];
-+        fmt_tuple(&e->original, tuple, sizeof(tuple));
-+        trace_event("ct_expire", "ct-expire");
-+        trace_field_int("entry_id", (long long)i + 1);
-+        trace_field_int("proto", (long long)e->original.proto);
-+        trace_field_str("tuple", tuple);
-+        trace_field_str("reason", "timeout");
-+        trace_commit();
-+
+     struct conntrack_entry *e = ct_lookup_original(original);
++    trace_ct_lookup(packet_id, CT_DIR_ORIGINAL, original, e != NULL, e);
+     if (e != NULL) {
+-        ct_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms);
++        trace_ct_apply_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms,
++                              packet_id);
+         if (entry_out != NULL)
+             *entry_out = e;
+         return CT_OUTBOUND_HIT;
+@@ -37,8 +170,18 @@
+         return CT_OUTBOUND_DROP_TABLE_FULL;
+ 
+     uint16_t port = 0;
+-    if (!nat_allocate_port(original->proto, wan_ip, original->src_port,
+-                           &port)) {
++    bool allocated = nat_allocate_port(original->proto, wan_ip,
++                                       original->src_port, &port);
++    trace_event("nat_alloc", "nat-alloc");
++    trace_field_int("id", (long long)packet_id);
++    trace_field_int("proto", (long long)original->proto);
++    trace_field_int("requested_port", (long long)original->src_port);
++    trace_field_int("public_ip", (long long)wan_ip);
++    trace_field_int("allocated_port", allocated ? (long long)port : 0);
++    trace_field_bool("ok", allocated);
++    trace_field_str("reason", allocated ? "ok" : "port_exhausted");
++    trace_commit();
++    if (!allocated) {
          ct_remove(e);
-+
-+        /* Trace (animation/debug only; not required in the answer). */
-+        trace_event("ct_destroy", "ct-destroy");
-+        trace_field_int("entry_id", (long long)i + 1);
-+        trace_field_str("reason", "timeout");
-+        trace_commit();
+         return CT_OUTBOUND_DROP_PORT;
      }
+@@ -56,7 +199,8 @@
+     e->reply_fin_seen = false;
+ 
+     ct_insert(e);
+-    ct_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms);
++    trace_ct_create(packet_id, e);
++    trace_ct_apply_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms, packet_id);
+     if (entry_out != NULL)
+         *entry_out = e;
+     return CT_OUTBOUND_CREATED;
+@@ -68,12 +212,12 @@
+                                    uint8_t tcp_flags, uint64_t now_ms,
+                                    uint32_t packet_id)
+ {
+-    (void)packet_id;
+     struct conntrack_entry *e = ct_lookup_reply(reply);
++    trace_ct_lookup(packet_id, CT_DIR_REPLY, reply, e != NULL, e);
+     if (e == NULL)
+         return NULL;
+ 
+-    ct_update(e, CT_DIR_REPLY, tcp_flags, now_ms);
++    trace_ct_apply_update(e, CT_DIR_REPLY, tcp_flags, now_ms, packet_id);
+     return e;
  }
  /* @endview */

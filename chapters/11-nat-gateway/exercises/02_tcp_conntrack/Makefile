@@ -1,7 +1,7 @@
 CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -static
 TARGET := nat-gateway
-SRCS := src/main.c src/l2.c src/l3.c src/nat.c src/conntrack.c src/trace.c
+SRCS := src/main.c src/l2.c src/l3.c src/nat.c src/nat_port.c src/ct_table.c src/conntrack.c src/trace.c
 
 .PHONY: all clean
 

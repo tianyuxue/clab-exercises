@@ -38,8 +38,6 @@ enum ct_dir {
  * reply:    inbound tuple before reverse NAT, reverse lookup key
  *           (= reverse(translated)).
  * nat:      public source endpoint assigned by NAPT.
- * The first two tuples are the wire-direction keys; translated is derived from
- * original + nat when a rewrite needs it.
  *
  * ct_entries is the fixed entry pool; an entry's pool index + 1 is a stable
  * id for as long as the entry is alive.
@@ -64,7 +62,19 @@ struct conntrack_entry {
 };
 /* @endview */
 
+struct ct_timeout_config {
+    uint32_t udp_sec;
+    uint32_t syn_sec;
+    uint32_t est_sec;
+    uint32_t fin_sec;
+    uint32_t closed_sec;
+    uint32_t rst_sec;
+};
+
 extern struct conntrack_entry ct_entries[CT_MAX_ENTRIES];
+extern struct ct_timeout_config ct_timeout_cfg;
+
+/* Table scaffolding provided by the framework in ct_table.c. */
 
 /*
  * Clear the entry pool and both hash buckets and load the timeout
@@ -112,6 +122,18 @@ void ct_insert(struct conntrack_entry *e);
 void ct_remove(struct conntrack_entry *e);
 
 /*
+ * Remove every used entry whose expires_at_ms <= now_ms from both indexes.
+ */
+void ct_expire(uint64_t now_ms);
+
+/*
+ * Copy up to max used entries (in pool order) into out and return the count.
+ */
+int ct_snapshot(struct conntrack_entry *out, int max);
+
+/* Student-implemented conntrack decision and state logic. */
+
+/*
  * Update state and timers for one packet on entry e. dir names the packet
  * direction, tcp_flags is the TCP flags byte (ignored for UDP). Refresh
  * last_seen_ms = now_ms and expires_at_ms = now_ms + ct_timeout_ms(e) using
@@ -129,19 +151,41 @@ bool ct_update(struct conntrack_entry *e, enum ct_dir dir, uint8_t tcp_flags,
 
 /*
  * Return the timeout in milliseconds for the entry's protocol and current
- * state: CT_UDP -> UDP timeout; CT_NEW -> syn; CT_ESTABLISHED -> est;
- * CT_FIN_SEEN -> fin; CT_CLOSED -> closed; CT_RESET -> rst.
+ * state: CT_UDP -> udp_sec; CT_NEW -> syn_sec; CT_ESTABLISHED -> est_sec;
+ * CT_FIN_SEEN -> fin_sec; CT_CLOSED -> closed_sec; CT_RESET -> rst_sec.
+ * Return 0 for NULL.
  */
 uint32_t ct_timeout_ms(const struct conntrack_entry *e);
 
-/*
- * Remove every used entry whose expires_at_ms <= now_ms from both indexes.
- */
-void ct_expire(uint64_t now_ms);
+enum ct_outbound_status {
+    CT_OUTBOUND_HIT,
+    CT_OUTBOUND_CREATED,
+    CT_OUTBOUND_DROP_SYN,
+    CT_OUTBOUND_DROP_TABLE_FULL,
+    CT_OUTBOUND_DROP_PORT,
+};
 
 /*
- * Copy up to max used entries (in pool order) into out and return the count.
+ * Outbound conntrack decision. Look up original; on hit call ct_update() and
+ * return the entry. On miss allow creation only for UDP or an initial TCP
+ * SYN (SYN=1, ACK=0, RST=0, FIN=0); otherwise return a DROP status. Before
+ * creating, call ct_expire(now_ms) and ct_alloc(), allocate the public port
+ * with nat_allocate_port(), fill original/reply/nat/state, insert the entry,
+ * then call ct_update(). On failure release a reserved slot with ct_remove().
+ * Set *entry_out on HIT/CREATED; leave it NULL on DROP.
  */
-int ct_snapshot(struct conntrack_entry *out, int max);
+enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
+                                    uint8_t tcp_flags, uint32_t wan_ip,
+                                    uint64_t now_ms, uint32_t packet_id,
+                                    struct conntrack_entry **entry_out);
+
+/*
+ * Inbound conntrack decision. Look up reply; on hit call ct_update() with
+ * CT_DIR_REPLY and return the entry so the caller can do reverse NAT. On
+ * miss return NULL without creating a new entry.
+ */
+struct conntrack_entry *ct_inbound(const struct flow_tuple *reply,
+                                   uint8_t tcp_flags, uint64_t now_ms,
+                                   uint32_t packet_id);
 
 #endif /* CONNTRACK_H */

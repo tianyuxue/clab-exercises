@@ -1,10 +1,12 @@
 #ifndef NAT_H
 #define NAT_H
 
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #define NAT_WAN_VID 30
 
@@ -79,6 +81,25 @@ static inline void update_l4_checksum(uint8_t *ip, uint8_t *l4, uint8_t proto,
         wr16(l4 + 16, checksum);
 }
 
+static inline bool parse_env_u32(const char *name, unsigned long min,
+                                 unsigned long max, unsigned long *out) {
+    const char *s = getenv(name);
+
+    if (s == NULL || *s == '\0')
+        return false;
+    if (s[0] < '0' || s[0] > '9')
+        return false;
+    char *end = NULL;
+    errno = 0;
+    unsigned long v = strtoul(s, &end, 10);
+    if (errno != 0 || end == s || *end != '\0')
+        return false;
+    if (v < min || v > max)
+        return false;
+    *out = v;
+    return true;
+}
+
 /*
  * Interface zone. NAT decisions are based on the ingress and egress zones and
  * the protocol, not on whether an address looks public or private.
@@ -127,6 +148,10 @@ struct nat_config {
 
 /* Load UDP/port configuration. The conntrack table is reset by ct_init(). */
 void nat_init(void);
+
+/* Allocate a globally unique public port for the protocol and public IP. */
+bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
+                       uint16_t *port_out);
 
 /*
  * Unified outbound NAT hook (LAN -> WAN) for UDP and TCP. Parse the IPv4

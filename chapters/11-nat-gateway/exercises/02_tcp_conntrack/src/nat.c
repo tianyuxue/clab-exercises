@@ -13,12 +13,6 @@
 #define ETH_HLEN 14
 #define UDP_HLEN 8
 #define TCP_HLEN 20
-#define NAT_DEFAULT_TIMEOUT_SEC 120u
-#define NAT_DEFAULT_PORT_MIN 41000u
-#define NAT_DEFAULT_PORT_MAX 41999u
-#define NAT_MIN_PORT 1024u
-
-static struct nat_config nat_cfg;
 
 struct nat_packet {
     struct ipv4_hdr *ip;
@@ -90,182 +84,6 @@ static struct flow_tuple translated_tuple(const struct conntrack_entry *e)
     translated.src_port = e->nat.public_port;
     return translated;
 }
-
-static int ct_entry_id(const struct conntrack_entry *e)
-{
-    if (e == NULL)
-        return 0;
-    return (int)(e - ct_entries) + 1;
-}
-
-static const char *ct_state_name(enum ct_state state)
-{
-    switch (state) {
-    case CT_UDP:
-        return "CT_UDP";
-    case CT_NEW:
-        return "CT_NEW";
-    case CT_ESTABLISHED:
-        return "CT_ESTABLISHED";
-    case CT_FIN_SEEN:
-        return "CT_FIN_SEEN";
-    case CT_CLOSED:
-        return "CT_CLOSED";
-    case CT_RESET:
-        return "CT_RESET";
-    }
-    return "CT_UNKNOWN";
-}
-
-static const char *ct_dir_name(enum ct_dir dir)
-{
-    return dir == CT_DIR_ORIGINAL ? "orig" : "reply";
-}
-
-static void trace_ct_lookup(uint32_t id, enum ct_dir dir,
-                            const struct flow_tuple *tuple, bool hit,
-                            const struct conntrack_entry *e)
-{
-    trace_event("ct_lookup", "ct-lookup");
-    trace_field_int("id", (long long)id);
-    trace_field_str("dir", ct_dir_name(dir));
-    trace_tuple_field("tuple", tuple);
-    trace_field_bool("hit", hit);
-    trace_field_int("entry_id", (long long)ct_entry_id(e));
-    trace_commit();
-}
-
-static void trace_ct_create(uint32_t id, const struct conntrack_entry *e)
-{
-    trace_event("ct_create", "ct-create");
-    trace_field_int("id", (long long)id);
-    trace_field_int("entry_id", (long long)ct_entry_id(e));
-    trace_field_int("proto", (long long)e->original.proto);
-    trace_tuple_field("original", &e->original);
-    trace_tuple_field("reply", &e->reply);
-    trace_field_int("public_ip", (long long)e->nat.public_ip);
-    trace_field_int("public_port", (long long)e->nat.public_port);
-    trace_field_str("state", ct_state_name(e->state));
-    trace_commit();
-}
-
-static void trace_ct_state(uint32_t id, enum ct_dir dir,
-                           enum ct_state old_state,
-                           const struct conntrack_entry *e)
-{
-    trace_event("ct_state", "ct-state");
-    trace_field_int("id", (long long)id);
-    trace_field_int("entry_id", (long long)ct_entry_id(e));
-    trace_field_str("dir", ct_dir_name(dir));
-    trace_field_str("old_state", ct_state_name(old_state));
-    trace_field_str("new_state", ct_state_name(e->state));
-    trace_field_bool("original_fin_seen", e->original_fin_seen);
-    trace_field_bool("reply_fin_seen", e->reply_fin_seen);
-    trace_commit();
-}
-
-/*
- * Apply a packet to an existing entry through ct_update() and trace a
- * ct_state event when the state or either FIN bit changed.
- */
-static void ct_apply_update(struct conntrack_entry *e, enum ct_dir dir,
-                            uint8_t tcp_flags, uint64_t now, uint32_t id)
-{
-    enum ct_state old_state = e->state;
-    bool old_original_fin = e->original_fin_seen;
-    bool old_reply_fin = e->reply_fin_seen;
-
-    ct_update(e, dir, tcp_flags, now);
-    if (old_state != e->state ||
-        old_original_fin != e->original_fin_seen ||
-        old_reply_fin != e->reply_fin_seen) {
-        trace_ct_state(id, dir, old_state, e);
-    }
-}
-
-static bool parse_env_u32(const char *name, unsigned long min,
-                          unsigned long max, unsigned long *out)
-{
-    const char *s = getenv(name);
-    char *end = NULL;
-    unsigned long v;
-
-    if (s == NULL || *s == '\0')
-        return false;
-    if (s[0] < '0' || s[0] > '9')
-        return false;
-    errno = 0;
-    v = strtoul(s, &end, 10);
-    if (errno != 0 || end == s || *end != '\0')
-        return false;
-    if (v < min || v > max)
-        return false;
-    *out = v;
-    return true;
-}
-
-/* @view nat_init */
-void nat_init(void)
-{
-    unsigned long v;
-
-    nat_cfg.udp_timeout_sec = NAT_DEFAULT_TIMEOUT_SEC;
-    nat_cfg.port_min = NAT_DEFAULT_PORT_MIN;
-    nat_cfg.port_max = NAT_DEFAULT_PORT_MAX;
-
-    if (parse_env_u32("NAT_UDP_TIMEOUT_SEC", 1, 0xffffffffUL, &v))
-        nat_cfg.udp_timeout_sec = (uint32_t)v;
-    if (parse_env_u32("NAT_PORT_MIN", NAT_MIN_PORT, 65535UL, &v))
-        nat_cfg.port_min = (uint16_t)v;
-    if (parse_env_u32("NAT_PORT_MAX", NAT_MIN_PORT, 65535UL, &v))
-        nat_cfg.port_max = (uint16_t)v;
-    if (nat_cfg.port_min > nat_cfg.port_max) {
-        nat_cfg.port_min = NAT_DEFAULT_PORT_MIN;
-        nat_cfg.port_max = NAT_DEFAULT_PORT_MAX;
-    }
-}
-/* @endview */
-
-static bool port_in_use(uint8_t proto, uint32_t public_ip, uint16_t port)
-{
-    int i;
-
-    for (i = 0; i < CT_MAX_ENTRIES; i++) {
-        const struct conntrack_entry *e = &ct_entries[i];
-
-        if (e->used && e->original.proto == proto &&
-            e->nat.public_ip == public_ip && e->nat.public_port == port)
-            return true;
-    }
-    return false;
-}
-
-/* @view nat_allocate_port */
-static bool nat_allocate_port(uint8_t proto, uint32_t public_ip,
-                              uint16_t preferred, uint16_t *port_out)
-{
-    uint32_t port;
-
-    if (port_out == NULL)
-        return false;
-
-    /* @step nat-port-preferred */
-    if (preferred >= nat_cfg.port_min && preferred <= nat_cfg.port_max &&
-        !port_in_use(proto, public_ip, preferred)) {
-        *port_out = preferred;
-        return true;
-    }
-
-    /* @step nat-port-scan */
-    for (port = nat_cfg.port_min; port <= nat_cfg.port_max; port++) {
-        if (!port_in_use(proto, public_ip, (uint16_t)port)) {
-            *port_out = (uint16_t)port;
-            return true;
-        }
-    }
-    return false;
-}
-/* @endview */
 
 static bool parse_ip_frame(struct br_frame *f, struct nat_packet *pkt,
                            const char **reason)
@@ -452,140 +270,73 @@ static void nat_reverse(struct br_frame *f, const struct conntrack_entry *e)
 }
 /* @endview */
 
-static bool tcp_initial_syn(uint8_t flags)
-{
-    bool syn = (flags & CT_TCP_SYN) != 0;
-    bool ack = (flags & CT_TCP_ACK) != 0;
-    bool rst = (flags & CT_TCP_RST) != 0;
-    bool fin = (flags & CT_TCP_FIN) != 0;
-
-    return syn && !ack && !rst && !fin;
-}
-
 /* @view nat_outbound */
 bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
                   enum nat_zone out_zone)
 {
-    struct nat_packet pkt;
-    const char *reason = NULL;
-    const struct svi *wan;
-    struct conntrack_entry *e;
-    struct flow_tuple original;
-    struct flow_tuple translated;
-    uint16_t port = 0;
-    uint64_t now;
-    bool allocated;
-
     if (in_zone != NAT_ZONE_LAN || out_zone != NAT_ZONE_WAN)
         return false;
     if (f == NULL || f->data == NULL)
         return false;
 
     /* @step nat-parse */
+    struct nat_packet pkt;
+    const char *reason = NULL;
     if (!parse_ip_frame(f, &pkt, &reason)) {
         trace_drop(f->id, "out", reason != NULL ? reason : "malformed");
         return false;
     }
-    original = pkt.tuple;
-    now = now_ms();
 
-    /* @step ct-outbound-lookup */
-    e = ct_lookup_original(&original);
-    trace_ct_lookup(f->id, CT_DIR_ORIGINAL, &original, e != NULL, e);
-
-    if (e != NULL) {
-        /* @step nat-outbound-hit */
-        ct_apply_update(e, CT_DIR_ORIGINAL, pkt.tcp_flags, now, f->id);
-        nat_snat(f, e);
-        return true;
-    }
-
-    if (pkt.proto == IPPROTO_TCP && !tcp_initial_syn(pkt.tcp_flags)) {
-        trace_drop(f->id, "out", "ct_syn_required");
-        return false;
-    }
-
-    /* @step nat-create */
-    wan = l3_svi_for_vid(NAT_WAN_VID);
+    const struct svi *wan = l3_svi_for_vid(NAT_WAN_VID);
     if (wan == NULL) {
         trace_drop(f->id, "out", "no_mapping");
         return false;
     }
 
-    /* Reclaim expired entries before checking table capacity and ports. */
-    ct_expire(now);
-    e = ct_alloc();
-    if (e == NULL) {
+    struct conntrack_entry *e = NULL;
+    enum ct_outbound_status status =
+        ct_outbound(&pkt.tuple, pkt.tcp_flags, wan->ip, now_ms(), f->id, &e);
+    switch (status) {
+    case CT_OUTBOUND_DROP_SYN:
+        trace_drop(f->id, "out", "ct_syn_required");
+        return false;
+    case CT_OUTBOUND_DROP_TABLE_FULL:
         trace_drop(f->id, "out", "table_full");
         return false;
-    }
-
-    allocated = nat_allocate_port(original.proto, wan->ip, original.src_port,
-                                  &port);
-    trace_event("nat_alloc", "nat-alloc");
-    trace_field_int("id", (long long)f->id);
-    trace_field_int("proto", (long long)original.proto);
-    trace_field_int("requested_port", (long long)original.src_port);
-    trace_field_int("public_ip", (long long)wan->ip);
-    trace_field_int("allocated_port", allocated ? (long long)port : 0);
-    trace_field_bool("ok", allocated);
-    trace_field_str("reason", allocated ? "ok" : "port_exhausted");
-    trace_commit();
-    if (!allocated) {
-        ct_remove(e);
+    case CT_OUTBOUND_DROP_PORT:
         trace_drop(f->id, "out", "port_exhausted");
         return false;
+    case CT_OUTBOUND_HIT:
+    case CT_OUTBOUND_CREATED:
+        if (e == NULL)
+            return false;
+        nat_snat(f, e);
+        return true;
     }
-
-    translated = original;
-    translated.src_ip = wan->ip;
-    translated.src_port = port;
-
-    e->original = original;
-    e->reply = reverse_tuple(&translated);
-    e->nat.public_ip = wan->ip;
-    e->nat.public_port = port;
-    e->state = (pkt.proto == IPPROTO_UDP) ? CT_UDP : CT_NEW;
-    e->original_fin_seen = false;
-    e->reply_fin_seen = false;
-
-    /* @step nat-insert */
-    ct_insert(e);
-    trace_ct_create(f->id, e);
-    ct_apply_update(e, CT_DIR_ORIGINAL, pkt.tcp_flags, now, f->id);
-
-    nat_snat(f, e);
-    return true;
+    return false;
 }
 /* @endview */
 
 /* @view nat_inbound */
 bool nat_inbound(struct br_frame *f)
 {
-    struct nat_packet pkt;
-    const char *reason = NULL;
-    struct conntrack_entry *e;
-    uint64_t now;
-
     if (f == NULL || f->data == NULL)
         return false;
 
     /* @step nat-inbound-parse */
+    struct nat_packet pkt;
+    const char *reason = NULL;
     if (!parse_ip_frame(f, &pkt, &reason)) {
         trace_drop(f->id, "in", reason != NULL ? reason : "malformed");
         return false;
     }
-    now = now_ms();
 
-    /* @step ct-inbound-lookup */
-    e = ct_lookup_reply(&pkt.tuple);
-    trace_ct_lookup(f->id, CT_DIR_REPLY, &pkt.tuple, e != NULL, e);
-
+    struct conntrack_entry *e =
+        ct_inbound(&pkt.tuple, pkt.tcp_flags, now_ms(), f->id);
     if (e == NULL)
         return false;
 
     /* @step nat-inbound-reverse */
-    ct_apply_update(e, CT_DIR_REPLY, pkt.tcp_flags, now, f->id);
     nat_reverse(f, e);
     return true;
 }
