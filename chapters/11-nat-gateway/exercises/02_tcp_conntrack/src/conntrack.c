@@ -17,6 +17,8 @@
  * state (CT_UDP or CT_NEW) and FIN flags, call ct_insert(), then ct_update().
  * Store e in *entry_out and return CT_OUTBOUND_CREATED. On failure leave
  * *entry_out NULL and return the matching DROP status.
+ *
+ * NOTE: packet_id is trace/debug only; ignore it in conntrack logic.
  */
 enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
                                     uint8_t tcp_flags, uint32_t wan_ip,
@@ -40,6 +42,8 @@ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
  * TODO: look up reply with ct_lookup_reply(). On miss return NULL without
  * creating an entry. On hit call ct_update(e, CT_DIR_REPLY, tcp_flags,
  * now_ms) and return e for reverse NAT.
+ *
+ * NOTE: packet_id is trace/debug only; ignore it in conntrack logic.
  */
 struct conntrack_entry *ct_inbound(const struct flow_tuple *reply,
                                    uint8_t tcp_flags, uint64_t now_ms,

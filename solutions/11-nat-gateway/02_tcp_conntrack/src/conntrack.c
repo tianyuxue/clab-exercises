@@ -11,6 +11,7 @@ static bool tcp_initial_syn(uint8_t flags)
 }
 
 /* @view ct_outbound */
+/* NOTE: packet_id is trace/debug only; ignore it in conntrack logic. */
 enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
                                     uint8_t tcp_flags, uint32_t wan_ip,
                                     uint64_t now_ms, uint32_t packet_id,
@@ -65,6 +66,7 @@ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
 /* @endview */
 
 /* @view ct_inbound */
+/* NOTE: packet_id is trace/debug only; ignore it in conntrack logic. */
 struct conntrack_entry *ct_inbound(const struct flow_tuple *reply,
                                    uint8_t tcp_flags, uint64_t now_ms,
                                    uint32_t packet_id)

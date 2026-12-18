@@ -15,7 +15,7 @@
  
  static bool tcp_initial_syn(uint8_t flags)
  {
-@@ -10,20 +18,144 @@
+@@ -10,6 +18,130 @@
             (flags & CT_TCP_FIN) == 0;
  }
  
@@ -144,8 +144,9 @@
 +}
 +
  /* @view ct_outbound */
+ /* NOTE: packet_id is trace/debug only; ignore it in conntrack logic. */
  enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
-                                     uint8_t tcp_flags, uint32_t wan_ip,
+@@ -17,14 +149,14 @@
                                      uint64_t now_ms, uint32_t packet_id,
                                      struct conntrack_entry **entry_out)
  {
@@ -163,7 +164,7 @@
          if (entry_out != NULL)
              *entry_out = e;
          return CT_OUTBOUND_HIT;
-@@ -38,8 +170,18 @@
+@@ -39,8 +171,18 @@
          return CT_OUTBOUND_DROP_TABLE_FULL;
  
      uint16_t port = 0;
@@ -184,7 +185,7 @@
          ct_remove(e);
          return CT_OUTBOUND_DROP_PORT;
      }
-@@ -57,7 +199,8 @@
+@@ -58,7 +200,8 @@
      e->reply_fin_seen = false;
  
      ct_insert(e);
@@ -194,7 +195,7 @@
      if (entry_out != NULL)
          *entry_out = e;
      return CT_OUTBOUND_CREATED;
-@@ -69,13 +212,12 @@
+@@ -71,13 +214,12 @@
                                     uint8_t tcp_flags, uint64_t now_ms,
                                     uint32_t packet_id)
  {
