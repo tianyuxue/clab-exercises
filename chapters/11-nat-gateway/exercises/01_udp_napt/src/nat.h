@@ -1,7 +1,9 @@
 #ifndef NAT_H
 #define NAT_H
 
+#include <netinet/in.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define NAT_MAX_ENTRIES 256
@@ -30,6 +32,41 @@ static inline void wr32(uint8_t *p, uint32_t v) {
     p[1] = (uint8_t)((v >> 16) & 0xff);
     p[2] = (uint8_t)((v >> 8) & 0xff);
     p[3] = (uint8_t)(v & 0xff);
+}
+
+static inline uint32_t sum_bytes(uint32_t sum, const uint8_t *p, size_t n) {
+    size_t i = 0;
+
+    while (i + 1 < n) {
+        sum += ((uint32_t)p[i] << 8) | p[i + 1];
+        i += 2;
+    }
+    if (i < n)
+        sum += (uint32_t)p[i] << 8;
+    return sum;
+}
+
+static inline void update_udp_checksum(uint8_t *ip, uint8_t *udp) {
+    uint16_t stored = rd16(udp + 6);
+
+    /* A zero UDP checksum means "not computed" and stays zero. */
+    if (stored == 0)
+        return;
+
+    uint16_t udp_len = rd16(udp + 4);
+    uint32_t sum = 0;
+    sum = sum_bytes(sum, ip + 12, 4);
+    sum = sum_bytes(sum, ip + 16, 4);
+    sum += (uint32_t)IPPROTO_UDP;
+    sum += udp_len;
+    sum = sum_bytes(sum, udp, 6);
+    sum = sum_bytes(sum, udp + 8, (size_t)udp_len - 8);
+    while (sum >> 16)
+        sum = (sum & 0xffffu) + (sum >> 16);
+    uint16_t checksum = (uint16_t)~sum;
+    if (checksum == 0)
+        checksum = 0xffff;
+    wr16(udp + 6, checksum);
 }
 
 /*

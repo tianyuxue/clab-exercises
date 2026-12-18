@@ -29,15 +29,14 @@ static bool parse_env_u32(const char *name, unsigned long min,
                           unsigned long max, unsigned long *out)
 {
     const char *s = getenv(name);
-    char *end = NULL;
-    unsigned long v;
 
     if (s == NULL || *s == '\0')
         return false;
     if (s[0] < '0' || s[0] > '9')
         return false;
+    char *end = NULL;
     errno = 0;
-    v = strtoul(s, &end, 10);
+    unsigned long v = strtoul(s, &end, 10);
     if (errno != 0 || end == s || *end != '\0')
         return false;
     if (v < min || v > max)
@@ -58,7 +57,6 @@ static unsigned int tuple_bucket(const struct flow_tuple *t)
 {
     uint8_t bytes[13];
     uint32_t h = 2166136261u;
-    size_t i;
 
     bytes[0] = t->proto;
     bytes[1] = (uint8_t)(t->src_ip >> 24);
@@ -74,7 +72,7 @@ static unsigned int tuple_bucket(const struct flow_tuple *t)
     bytes[11] = (uint8_t)(t->dst_port >> 8);
     bytes[12] = (uint8_t)t->dst_port;
 
-    for (i = 0; i < sizeof(bytes); i++) {
+    for (size_t i = 0; i < sizeof(bytes); i++) {
         h ^= bytes[i];
         h *= 16777619u;
     }
@@ -85,8 +83,6 @@ static unsigned int tuple_bucket(const struct flow_tuple *t)
 void ct_init(void)
 {
     const unsigned long max_sec = 0xffffffffUL / 1000UL;
-    unsigned long v;
-    int i;
 
     cfg_udp_sec = CT_DEFAULT_UDP_SEC;
     cfg_syn_sec = CT_DEFAULT_SYN_SEC;
@@ -95,6 +91,7 @@ void ct_init(void)
     cfg_closed_sec = CT_DEFAULT_CLOSED_SEC;
     cfg_rst_sec = CT_DEFAULT_RST_SEC;
 
+    unsigned long v = 0;
     if (parse_env_u32("NAT_UDP_TIMEOUT_SEC", 1, max_sec, &v))
         cfg_udp_sec = (uint32_t)v;
     if (parse_env_u32("NAT_TCP_SYN_TIMEOUT_SEC", 1, max_sec, &v))
@@ -109,11 +106,11 @@ void ct_init(void)
         cfg_rst_sec = (uint32_t)v;
 
     memset(ct_entries, 0, sizeof(ct_entries));
-    for (i = 0; i < CT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < CT_MAX_ENTRIES; i++) {
         ct_entries[i].next_orig = -1;
         ct_entries[i].next_reply = -1;
     }
-    for (i = 0; i < CT_HASH_BUCKETS; i++) {
+    for (int i = 0; i < CT_HASH_BUCKETS; i++) {
         orig_buckets[i] = -1;
         reply_buckets[i] = -1;
     }
@@ -123,11 +120,9 @@ void ct_init(void)
 /* @view ct_lookup_original */
 struct conntrack_entry *ct_lookup_original(const struct flow_tuple *key)
 {
-    int idx;
-
     if (key == NULL)
         return NULL;
-    idx = orig_buckets[tuple_bucket(key)];
+    int idx = orig_buckets[tuple_bucket(key)];
     while (idx != -1) {
         struct conntrack_entry *e = &ct_entries[idx];
 
@@ -142,11 +137,9 @@ struct conntrack_entry *ct_lookup_original(const struct flow_tuple *key)
 /* @view ct_lookup_reply */
 struct conntrack_entry *ct_lookup_reply(const struct flow_tuple *key)
 {
-    int idx;
-
     if (key == NULL)
         return NULL;
-    idx = reply_buckets[tuple_bucket(key)];
+    int idx = reply_buckets[tuple_bucket(key)];
     while (idx != -1) {
         struct conntrack_entry *e = &ct_entries[idx];
 
@@ -160,9 +153,7 @@ struct conntrack_entry *ct_lookup_reply(const struct flow_tuple *key)
 
 struct conntrack_entry *ct_alloc(void)
 {
-    int i;
-
-    for (i = 0; i < CT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < CT_MAX_ENTRIES; i++) {
         if (!ct_entries[i].used) {
             struct conntrack_entry *e = &ct_entries[i];
 
@@ -179,23 +170,20 @@ struct conntrack_entry *ct_alloc(void)
 /* @view ct_insert */
 void ct_insert(struct conntrack_entry *e)
 {
-    int idx;
-    int bucket;
-
     if (e == NULL)
         return;
-    idx = (int)(e - ct_entries);
+    int idx = (int)(e - ct_entries);
     if (idx < 0 || idx >= CT_MAX_ENTRIES)
         return;
 
     e->used = 1;
-    bucket = (int)tuple_bucket(&e->original);
-    e->next_orig = orig_buckets[bucket];
-    orig_buckets[bucket] = idx;
+    int orig_bucket = (int)tuple_bucket(&e->original);
+    e->next_orig = orig_buckets[orig_bucket];
+    orig_buckets[orig_bucket] = idx;
 
-    bucket = (int)tuple_bucket(&e->reply);
-    e->next_reply = reply_buckets[bucket];
-    reply_buckets[bucket] = idx;
+    int reply_bucket = (int)tuple_bucket(&e->reply);
+    e->next_reply = reply_buckets[reply_bucket];
+    reply_buckets[reply_bucket] = idx;
 }
 /* @endview */
 
@@ -217,16 +205,16 @@ static void unlink_entry(int *buckets, int bucket, int idx, bool forward)
 /* @view ct_remove */
 void ct_remove(struct conntrack_entry *e)
 {
-    int idx;
-
     if (e == NULL)
         return;
-    idx = (int)(e - ct_entries);
+    int idx = (int)(e - ct_entries);
     if (idx < 0 || idx >= CT_MAX_ENTRIES)
         return;
 
-    unlink_entry(orig_buckets, (int)tuple_bucket(&e->original), idx, true);
-    unlink_entry(reply_buckets, (int)tuple_bucket(&e->reply), idx, false);
+    int orig_bucket = (int)tuple_bucket(&e->original);
+    int reply_bucket = (int)tuple_bucket(&e->reply);
+    unlink_entry(orig_buckets, orig_bucket, idx, true);
+    unlink_entry(reply_buckets, reply_bucket, idx, false);
     e->used = 0;
     e->next_orig = -1;
     e->next_reply = -1;
@@ -237,17 +225,12 @@ void ct_remove(struct conntrack_entry *e)
 bool ct_update(struct conntrack_entry *e, enum ct_dir dir, uint8_t tcp_flags,
                uint64_t now_ms)
 {
-    enum ct_state old_state;
-    bool old_orig_fin;
-    bool old_reply_fin;
-    bool changed;
-
     if (e == NULL || !e->used)
         return false;
 
-    old_state = e->state;
-    old_orig_fin = e->original_fin_seen;
-    old_reply_fin = e->reply_fin_seen;
+    enum ct_state old_state = e->state;
+    bool old_orig_fin = e->original_fin_seen;
+    bool old_reply_fin = e->reply_fin_seen;
 
     if (e->original.proto == IPPROTO_TCP && e->state != CT_UDP &&
         e->state != CT_RESET) {
@@ -269,9 +252,9 @@ bool ct_update(struct conntrack_entry *e, enum ct_dir dir, uint8_t tcp_flags,
         }
     }
 
-    changed = old_state != e->state ||
-              old_orig_fin != e->original_fin_seen ||
-              old_reply_fin != e->reply_fin_seen;
+    bool changed = old_state != e->state ||
+                   old_orig_fin != e->original_fin_seen ||
+                   old_reply_fin != e->reply_fin_seen;
     e->last_seen_ms = now_ms;
     e->expires_at_ms = now_ms + (uint64_t)ct_timeout_ms(e);
     return changed;
@@ -305,9 +288,7 @@ uint32_t ct_timeout_ms(const struct conntrack_entry *e)
 /* @view ct_expire */
 void ct_expire(uint64_t now_ms)
 {
-    int i;
-
-    for (i = 0; i < CT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < CT_MAX_ENTRIES; i++) {
         struct conntrack_entry *e = &ct_entries[i];
 
         if (!e->used || e->expires_at_ms > now_ms)
@@ -319,12 +300,10 @@ void ct_expire(uint64_t now_ms)
 
 int ct_snapshot(struct conntrack_entry *out, int max)
 {
-    int n = 0;
-    int i;
-
     if (out == NULL || max <= 0)
         return 0;
-    for (i = 0; i < CT_MAX_ENTRIES && n < max; i++) {
+    int n = 0;
+    for (int i = 0; i < CT_MAX_ENTRIES && n < max; i++) {
         if (ct_entries[i].used)
             out[n++] = ct_entries[i];
     }

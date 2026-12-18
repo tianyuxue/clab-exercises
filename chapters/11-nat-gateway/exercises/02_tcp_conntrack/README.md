@@ -33,8 +33,9 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 - 第一期的 `nat_entry` 独立表和 `nat_snapshot` 已删除，UDP 和 TCP 共用 `ct_entries` 池和
   `conntrack_entry`。
 
-`src/nat.h` 只保留公共 `flow_tuple` / `nat_binding` / `nat_config` 类型和
-`nat_outbound()` / `nat_inbound()` hook；`src/conntrack.h` 固定了 `conntrack_entry`、
+`src/nat.h` 只保留公共 `flow_tuple` / `nat_binding` / `nat_config` 类型、
+`nat_outbound()` / `nat_inbound()` hook，以及报文字段读写和校验和辅助函数；
+`src/conntrack.h` 固定了 `conntrack_entry`、
 `ct_state`、`ct_dir`、API 原型和常量。
 
 ## 只改一个文件：`src/conntrack.c`

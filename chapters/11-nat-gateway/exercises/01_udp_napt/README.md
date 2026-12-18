@@ -52,7 +52,7 @@ h1/h2 通过默认网关访问 `srv`；WAN 侧的返回报文初始目的 IP 是
   `purge_expired()`、`find_free_entry()`、`port_in_use()`
 - 表接口与初始化：`nat_init()`、`nat_lookup_outbound()`、`nat_lookup_reply()`、
   `nat_age()`、`nat_snapshot()`
-- 报文字段读写（在 `nat.h`）：`rd16()`、`rd32()`、`wr16()`、`wr32()`，按大端字节序读写报文中的 16/32 位字段
+- 报文字段读写与校验和（在 `nat.h`）：`rd16()`、`rd32()`、`wr16()`、`wr32()` 按大端字节序读写报文中的 16/32 位字段；`update_udp_checksum()` 重算 UDP 校验和并保持原 0 校验和
 
 ## 端口分配规则
 

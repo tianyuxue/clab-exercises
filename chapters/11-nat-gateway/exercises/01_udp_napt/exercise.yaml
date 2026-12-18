@@ -1,13 +1,13 @@
 id: 01_udp_napt
 title: 实现有状态 UDP NAPT
-brief: "在软件三层交换机上补全 src/nat.c：维护正反向 UDP 映射，按全局唯一规则分配公网端口，改写 IPv4/UDP 并重算校验和，支持空闲超时和端口回收；只改 src/nat.c。"
+brief: "在软件三层交换机上补全 src/nat.c：维护正反向 UDP 映射，按全局唯一规则分配公网端口，改写 IPv4/UDP 并调用框架 helper 重算校验和，支持空闲超时和端口回收；只改 src/nat.c。"
 type: code-implement
 difficulty: 5
 timeout: 180s
 hints:
   - "正向 key 是 SNAT 前的 original 五元组；反向 key 是 reverse(translated)，必须逐字段比较协议、远端 IP/端口和公网 IP/端口。"
   - "公网端口占用键是 (proto, public_ip, public_port)，优先保留落在范围内的源端口，冲突时从 port_min 顺序找第一个空闲端口。"
-  - "先改 IPv4 地址和 UDP 端口，再按伪首部完整重算 UDP checksum；原 checksum 为 0 时保持 0。IPv4 头 checksum 由框架在 TTL 递减后计算。"
+  - "先改 IPv4 地址和 UDP 端口，再调用框架提供的 update_udp_checksum() 重算 UDP checksum（原校验和为 0 时 helper 会保持 0）。IPv4 头 checksum 由框架在 TTL 递减后计算。"
   - "骨架已经提供表结构、哈希/查表、插入/摘链、过期回收和 nat_init；直接使用提供的 helper，不要重写数据结构。"
 build:
   image: gcc:13

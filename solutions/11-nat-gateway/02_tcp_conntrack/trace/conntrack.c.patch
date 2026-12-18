@@ -18,7 +18,7 @@
  
  #define CT_DEFAULT_UDP_SEC 120u
  #define CT_DEFAULT_SYN_SEC 30u
-@@ -81,6 +89,33 @@
+@@ -79,6 +87,33 @@
      return (unsigned int)(h % CT_HASH_BUCKETS);
  }
  
@@ -52,16 +52,13 @@
  /* @view ct_init */
  void ct_init(void)
  {
-@@ -309,10 +344,27 @@
- 
-     for (i = 0; i < CT_MAX_ENTRIES; i++) {
-         struct conntrack_entry *e = &ct_entries[i];
-+        char tuple[96];
+@@ -293,7 +328,24 @@
  
          if (!e->used || e->expires_at_ms > now_ms)
              continue;
 +
 +        /* Trace (animation/debug only; not required in the answer). */
++        char tuple[96];
 +        fmt_tuple(&e->original, tuple, sizeof(tuple));
 +        trace_event("ct_expire", "ct-expire");
 +        trace_field_int("entry_id", (long long)i + 1);

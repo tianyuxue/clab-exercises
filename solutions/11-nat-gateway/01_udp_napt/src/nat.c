@@ -45,7 +45,6 @@ static unsigned int tuple_hash(const struct flow_tuple *t)
 {
     uint8_t bytes[13];
     uint32_t h = NAT_FNV_OFFSET;
-    unsigned int i;
 
     bytes[0] = t->proto;
     bytes[1] = (uint8_t)((t->src_ip >> 24) & 0xff);
@@ -61,7 +60,7 @@ static unsigned int tuple_hash(const struct flow_tuple *t)
     bytes[11] = (uint8_t)((t->dst_port >> 8) & 0xff);
     bytes[12] = (uint8_t)(t->dst_port & 0xff);
 
-    for (i = 0; i < sizeof(bytes); i++) {
+    for (size_t i = 0; i < sizeof(bytes); i++) {
         h ^= bytes[i];
         h *= NAT_FNV_PRIME;
     }
@@ -108,9 +107,7 @@ static void expire_entry(int idx)
 
 static void purge_expired(uint64_t now)
 {
-    int i;
-
-    for (i = 0; i < NAT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < NAT_MAX_ENTRIES; i++) {
         if (nat_entries[i].used && nat_entries[i].expires_at_ms <= now)
             expire_entry(i);
     }
@@ -118,9 +115,7 @@ static void purge_expired(uint64_t now)
 
 static int find_free_entry(void)
 {
-    int i;
-
-    for (i = 0; i < NAT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < NAT_MAX_ENTRIES; i++) {
         if (!nat_entries[i].used)
             return i;
     }
@@ -145,15 +140,14 @@ static bool parse_env_u32(const char *name, unsigned long min,
                           unsigned long max, unsigned long *out)
 {
     const char *s = getenv(name);
-    char *end = NULL;
-    unsigned long v;
 
     if (s == NULL || *s == '\0')
         return false;
     if (s[0] < '0' || s[0] > '9')
         return false;
+    char *end = NULL;
     errno = 0;
-    v = strtoul(s, &end, 10);
+    unsigned long v = strtoul(s, &end, 10);
     if (errno != 0 || end == s || *end != '\0')
         return false;
     if (v < min || v > max)
@@ -165,13 +159,11 @@ static bool parse_env_u32(const char *name, unsigned long min,
 /* @view nat_init */
 void nat_init(void)
 {
-    unsigned long v;
-    int i;
-
     nat_cfg.udp_timeout_sec = NAT_DEFAULT_TIMEOUT_SEC;
     nat_cfg.port_min = NAT_DEFAULT_PORT_MIN;
     nat_cfg.port_max = NAT_DEFAULT_PORT_MAX;
 
+    unsigned long v = 0;
     if (parse_env_u32("NAT_UDP_TIMEOUT_SEC", 1, 0xffffffffUL, &v))
         nat_cfg.udp_timeout_sec = (uint32_t)v;
     if (parse_env_u32("NAT_PORT_MIN", NAT_MIN_PORT, 65535UL, &v))
@@ -184,11 +176,11 @@ void nat_init(void)
     }
 
     memset(nat_entries, 0, sizeof(nat_entries));
-    for (i = 0; i < NAT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < NAT_MAX_ENTRIES; i++) {
         nat_entries[i].next_orig = -1;
         nat_entries[i].next_reply = -1;
     }
-    for (i = 0; i < NAT_HASH_BUCKETS; i++) {
+    for (int i = 0; i < NAT_HASH_BUCKETS; i++) {
         orig_buckets[i] = -1;
         reply_buckets[i] = -1;
     }
@@ -199,12 +191,9 @@ void nat_init(void)
 bool nat_lookup_outbound(const struct flow_tuple *key, struct nat_entry **out)
 {
     uint64_t now = now_ms();
-    int idx;
-    int bucket;
-
-    bucket = (int)tuple_hash(key);
+    int bucket = (int)tuple_hash(key);
     /* @step nat-forward-chain */
-    idx = orig_buckets[bucket];
+    int idx = orig_buckets[bucket];
     while (idx != -1) {
         struct nat_entry *e = &nat_entries[idx];
         int next = e->next_orig;
@@ -234,11 +223,8 @@ bool nat_lookup_outbound(const struct flow_tuple *key, struct nat_entry **out)
 struct nat_entry *nat_lookup_reply(const struct flow_tuple *key)
 {
     uint64_t now = now_ms();
-    int idx;
-    int bucket;
-
-    bucket = (int)tuple_hash(key);
-    idx = reply_buckets[bucket];
+    int bucket = (int)tuple_hash(key);
+    int idx = reply_buckets[bucket];
     while (idx != -1) {
         struct nat_entry *e = &nat_entries[idx];
         int next = e->next_reply;
@@ -268,9 +254,7 @@ struct nat_entry *nat_lookup_reply(const struct flow_tuple *key)
 
 static bool port_in_use(uint8_t proto, uint32_t public_ip, uint16_t port)
 {
-    int i;
-
-    for (i = 0; i < NAT_MAX_ENTRIES; i++) {
+    for (int i = 0; i < NAT_MAX_ENTRIES; i++) {
         const struct nat_entry *e = &nat_entries[i];
 
         if (e->used && e->original.proto == proto &&
@@ -285,8 +269,6 @@ static bool port_in_use(uint8_t proto, uint32_t public_ip, uint16_t port)
 bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
                        uint16_t *port_out)
 {
-    uint32_t port;
-
     if (port_out == NULL)
         return false;
 
@@ -301,7 +283,7 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
     }
 
     /* @step nat-port-scan */
-    for (port = nat_cfg.port_min; port <= nat_cfg.port_max; port++) {
+    for (uint32_t port = nat_cfg.port_min; port <= nat_cfg.port_max; port++) {
         if (!port_in_use(proto, public_ip, (uint16_t)port)) {
             *port_out = (uint16_t)port;
             return true;
@@ -315,22 +297,6 @@ bool nat_allocate_port(uint8_t proto, uint32_t public_ip, uint16_t preferred,
 bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
                   enum nat_zone out_zone)
 {
-    const struct svi *wan;
-    struct nat_entry *e = NULL;
-    struct flow_tuple original;
-    const uint8_t *ip_bytes;
-    uint8_t ver_ihl;
-    uint8_t ihl;
-    uint16_t total_len;
-    uint16_t frag_off;
-    uint16_t udp_len;
-    uint8_t *udp;
-    uint16_t port = 0;
-    uint64_t now;
-    bool hit;
-    bool allocated;
-    int slot;
-
     if (in_zone != NAT_ZONE_LAN || out_zone != NAT_ZONE_WAN)
         return false;
     if (f == NULL || f->data == NULL ||
@@ -338,36 +304,39 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
         return false;
 
     /* @step nat-parse */
-    ip_bytes = f->data + ETH_HLEN;
-    ver_ihl = ip_bytes[0];
+    const uint8_t *ip_bytes = f->data + ETH_HLEN;
+    uint8_t ver_ihl = ip_bytes[0];
     if ((ver_ihl >> 4) != 4)
         return false;
-    ihl = (uint8_t)(ver_ihl & 0x0f);
-    total_len = rd16(ip_bytes + 2);
+    uint8_t ihl = (uint8_t)(ver_ihl & 0x0f);
+    uint16_t total_len = rd16(ip_bytes + 2);
     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
         f->len < (size_t)ETH_HLEN + total_len)
         return false;
-    frag_off = rd16(ip_bytes + 6);
+    uint16_t frag_off = rd16(ip_bytes + 6);
     if ((frag_off & 0x3fff) != 0)
         return false;
     if (ip_bytes[9] != IPPROTO_UDP)
         return false;
     if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
         return false;
-    udp = f->data + ETH_HLEN + (size_t)ihl * 4;
-    udp_len = rd16(udp + 4);
+    uint8_t *udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+    uint16_t udp_len = rd16(udp + 4);
     if (udp_len < UDP_HLEN ||
         udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
         return false;
 
-    original.proto = IPPROTO_UDP;
-    original.src_ip = rd32(ip_bytes + 12);
-    original.dst_ip = rd32(ip_bytes + 16);
-    original.src_port = rd16(udp);
-    original.dst_port = rd16(udp + 2);
-    now = now_ms();
+    struct flow_tuple original = {
+        .proto = IPPROTO_UDP,
+        .src_ip = rd32(ip_bytes + 12),
+        .dst_ip = rd32(ip_bytes + 16),
+        .src_port = rd16(udp),
+        .dst_port = rd16(udp + 2),
+    };
+    uint64_t now = now_ms();
 
-    hit = nat_lookup_outbound(&original, &e);
+    struct nat_entry *e = NULL;
+    bool hit = nat_lookup_outbound(&original, &e);
 
     if (hit) {
         /* @step nat-outbound-hit */
@@ -376,11 +345,11 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
     }
 
     /* @step nat-create */
-    wan = l3_svi_for_vid(NAT_WAN_VID);
+    const struct svi *wan = l3_svi_for_vid(NAT_WAN_VID);
     if (wan == NULL)
         return false;
 
-    slot = find_free_entry();
+    int slot = find_free_entry();
     if (slot < 0) {
         purge_expired(now);
         slot = find_free_entry();
@@ -388,8 +357,9 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
     if (slot < 0)
         return false;
 
-    allocated = nat_allocate_port(original.proto, wan->ip, original.src_port,
-                                  &port);
+    uint16_t port = 0;
+    bool allocated = nat_allocate_port(original.proto, wan->ip, original.src_port,
+                                       &port);
     if (!allocated)
         return false;
 
@@ -415,51 +385,43 @@ bool nat_outbound(struct br_frame *f, enum nat_zone in_zone,
 /* @view nat_inbound */
 bool nat_inbound(struct br_frame *f)
 {
-    struct nat_entry *e;
-    struct flow_tuple reply;
-    const uint8_t *ip_bytes;
-    uint8_t ver_ihl;
-    uint8_t ihl;
-    uint16_t total_len;
-    uint16_t frag_off;
-    uint16_t udp_len;
-    uint8_t *udp;
-
     if (f == NULL || f->data == NULL ||
         f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
         return false;
 
     /* @step nat-inbound-parse */
-    ip_bytes = f->data + ETH_HLEN;
-    ver_ihl = ip_bytes[0];
+    const uint8_t *ip_bytes = f->data + ETH_HLEN;
+    uint8_t ver_ihl = ip_bytes[0];
     if ((ver_ihl >> 4) != 4)
         return false;
-    ihl = (uint8_t)(ver_ihl & 0x0f);
-    total_len = rd16(ip_bytes + 2);
+    uint8_t ihl = (uint8_t)(ver_ihl & 0x0f);
+    uint16_t total_len = rd16(ip_bytes + 2);
     if (ihl < 5 || total_len < (uint16_t)(ihl * 4) ||
         f->len < (size_t)ETH_HLEN + total_len)
         return false;
-    frag_off = rd16(ip_bytes + 6);
+    uint16_t frag_off = rd16(ip_bytes + 6);
     if ((frag_off & 0x3fff) != 0)
         return false;
     if (ip_bytes[9] != IPPROTO_UDP)
         return false;
     if (total_len < (uint16_t)(ihl * 4) + UDP_HLEN)
         return false;
-    udp = f->data + ETH_HLEN + (size_t)ihl * 4;
-    udp_len = rd16(udp + 4);
+    uint8_t *udp = f->data + ETH_HLEN + (size_t)ihl * 4;
+    uint16_t udp_len = rd16(udp + 4);
     if (udp_len < UDP_HLEN ||
         udp_len > (uint16_t)(total_len - (uint16_t)(ihl * 4)))
         return false;
 
-    reply.proto = IPPROTO_UDP;
-    reply.src_ip = rd32(ip_bytes + 12);
-    reply.dst_ip = rd32(ip_bytes + 16);
-    reply.src_port = rd16(udp);
-    reply.dst_port = rd16(udp + 2);
+    struct flow_tuple reply = {
+        .proto = IPPROTO_UDP,
+        .src_ip = rd32(ip_bytes + 12),
+        .dst_ip = rd32(ip_bytes + 16),
+        .src_port = rd16(udp),
+        .dst_port = rd16(udp + 2),
+    };
 
     /* @step nat-inbound-lookup */
-    e = nat_lookup_reply(&reply);
+    struct nat_entry *e = nat_lookup_reply(&reply);
     if (e == NULL)
         return false;
     /* @step nat-inbound-reverse */
@@ -468,60 +430,17 @@ bool nat_inbound(struct br_frame *f)
 }
 /* @endview */
 
-static uint32_t sum_bytes(uint32_t sum, const uint8_t *p, size_t n)
-{
-    size_t i = 0;
-
-    while (i + 1 < n) {
-        sum += ((uint32_t)p[i] << 8) | p[i + 1];
-        i += 2;
-    }
-    if (i < n)
-        sum += (uint32_t)p[i] << 8;
-    return sum;
-}
-
-static void update_udp_checksum(uint8_t *ip, uint8_t *udp)
-{
-    uint16_t stored = rd16(udp + 6);
-    uint16_t udp_len = rd16(udp + 4);
-    uint32_t sum;
-    uint16_t checksum;
-
-    /* A zero UDP checksum means "not computed" and stays zero. */
-    if (stored == 0)
-        return;
-
-    sum = 0;
-    sum = sum_bytes(sum, ip + 12, 4);
-    sum = sum_bytes(sum, ip + 16, 4);
-    sum += (uint32_t)IPPROTO_UDP;
-    sum += udp_len;
-    sum = sum_bytes(sum, udp, 6);
-    sum = sum_bytes(sum, udp + 8, (size_t)udp_len - 8);
-    while (sum >> 16)
-        sum = (sum & 0xffffu) + (sum >> 16);
-    checksum = (uint16_t)~sum;
-    if (checksum == 0)
-        checksum = 0xffff;
-    wr16(udp + 6, checksum);
-}
-
 /* @view nat_snat */
 void nat_snat(struct br_frame *f, const struct nat_entry *e)
 {
-    uint8_t *ip;
-    uint8_t *udp;
-    uint8_t ihl;
-
     if (f == NULL || f->data == NULL || e == NULL ||
         f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
         return;
-    ip = f->data + ETH_HLEN;
-    ihl = (uint8_t)(ip[0] & 0x0f);
+    uint8_t *ip = f->data + ETH_HLEN;
+    uint8_t ihl = (uint8_t)(ip[0] & 0x0f);
     if (ihl < 5 || f->len < ETH_HLEN + (size_t)ihl * 4 + UDP_HLEN)
         return;
-    udp = ip + (size_t)ihl * 4;
+    uint8_t *udp = ip + (size_t)ihl * 4;
 
     /* @step nat-snat-rewrite */
     wr32(ip + 12, e->translated.src_ip);
@@ -536,18 +455,14 @@ void nat_snat(struct br_frame *f, const struct nat_entry *e)
 /* @view nat_reverse */
 void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 {
-    uint8_t *ip;
-    uint8_t *udp;
-    uint8_t ihl;
-
     if (f == NULL || f->data == NULL || e == NULL ||
         f->len < ETH_HLEN + sizeof(struct ipv4_hdr))
         return;
-    ip = f->data + ETH_HLEN;
-    ihl = (uint8_t)(ip[0] & 0x0f);
+    uint8_t *ip = f->data + ETH_HLEN;
+    uint8_t ihl = (uint8_t)(ip[0] & 0x0f);
     if (ihl < 5 || f->len < ETH_HLEN + (size_t)ihl * 4 + UDP_HLEN)
         return;
-    udp = ip + (size_t)ihl * 4;
+    uint8_t *udp = ip + (size_t)ihl * 4;
 
     /* @step nat-reverse-rewrite */
     wr32(ip + 16, e->original.src_ip);
@@ -569,13 +484,11 @@ void nat_age(uint64_t now)
 
 int nat_snapshot(struct nat_entry *out, int max)
 {
-    uint64_t now = now_ms();
-    int n = 0;
-    int i;
-
     if (out == NULL || max <= 0)
         return 0;
-    for (i = 0; i < NAT_MAX_ENTRIES && n < max; i++) {
+    uint64_t now = now_ms();
+    int n = 0;
+    for (int i = 0; i < NAT_MAX_ENTRIES && n < max; i++) {
         if (nat_entries[i].used && nat_entries[i].expires_at_ms > now)
             out[n++] = nat_entries[i];
     }

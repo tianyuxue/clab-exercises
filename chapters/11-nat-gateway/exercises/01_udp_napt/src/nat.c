@@ -342,9 +342,8 @@ bool nat_inbound(struct br_frame *f)
 /* @view nat_snat */
 /*
  * TODO: rewrite IPv4 src to e->translated.src_ip and UDP src port to
- * e->translated.src_port. Recompute the UDP checksum over the IPv4
- * pseudo-header + UDP header + payload; keep an original checksum of
- * 0x0000 unchanged. Do not compute the IPv4 header checksum here.
+ * e->translated.src_port, then call update_udp_checksum(ip, udp) to
+ * recompute the UDP checksum. Do not compute the IPv4 header checksum here.
  */
 void nat_snat(struct br_frame *f, const struct nat_entry *e)
 {
@@ -356,8 +355,8 @@ void nat_snat(struct br_frame *f, const struct nat_entry *e)
 /* @view nat_reverse */
 /*
  * TODO: rewrite IPv4 dst to e->original.src_ip and UDP dst port to
- * e->original.src_port. Recompute the UDP checksum the same way as
- * nat_snat(); keep an original checksum of 0x0000 unchanged.
+ * e->original.src_port, then call update_udp_checksum(ip, udp) to
+ * recompute the UDP checksum.
  */
 void nat_reverse(struct br_frame *f, const struct nat_entry *e)
 {

@@ -57,19 +57,6 @@ const struct svi *l3_svi_for_vid(uint16_t vid)
         }                                                                   \
     } while (0)
 
-static uint32_t sum_bytes(uint32_t sum, const uint8_t *p, size_t n)
-{
-    size_t i = 0;
-
-    while (i + 1 < n) {
-        sum += ((uint32_t)p[i] << 8) | p[i + 1];
-        i += 2;
-    }
-    if (i < n)
-        sum += (uint32_t)p[i] << 8;
-    return sum;
-}
-
 static uint16_t sum_finish(uint32_t sum)
 {
     while (sum >> 16)

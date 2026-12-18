@@ -29,31 +29,6 @@ struct nat_packet {
     struct flow_tuple tuple;
 };
 
-static uint16_t rd16(const uint8_t *p)
-{
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
-}
-
-static uint32_t rd32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
-}
-
-static void wr16(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)(v >> 8);
-    p[1] = (uint8_t)(v & 0xff);
-}
-
-static void wr32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)((v >> 16) & 0xff);
-    p[2] = (uint8_t)((v >> 8) & 0xff);
-    p[3] = (uint8_t)(v & 0xff);
-}
-
 static void fmt_ip(uint32_t ip, char *buf, size_t cap)
 {
     snprintf(buf, cap, "%u.%u.%u.%u", (unsigned)((ip >> 24) & 0xff),
@@ -383,58 +358,6 @@ static bool parse_ip_frame(struct br_frame *f, struct nat_packet *pkt,
     pkt->tuple.src_port = rd16(l4);
     pkt->tuple.dst_port = rd16(l4 + 2);
     return true;
-}
-
-static uint32_t sum_bytes(uint32_t sum, const uint8_t *p, size_t n)
-{
-    size_t i = 0;
-
-    while (i + 1 < n) {
-        sum += ((uint32_t)p[i] << 8) | p[i + 1];
-        i += 2;
-    }
-    if (i < n)
-        sum += (uint32_t)p[i] << 8;
-    return sum;
-}
-
-static void update_l4_checksum(uint8_t *ip, uint8_t *l4, uint8_t proto,
-                               uint16_t l4_len)
-{
-    uint32_t sum;
-    uint16_t checksum;
-
-    if (proto == IPPROTO_UDP) {
-        uint16_t stored = rd16(l4 + 6);
-
-        /* A zero UDP checksum means "not computed" and stays zero. */
-        if (stored == 0)
-            return;
-        sum = 0;
-        sum = sum_bytes(sum, ip + 12, 4);
-        sum = sum_bytes(sum, ip + 16, 4);
-        sum += (uint32_t)IPPROTO_UDP;
-        sum += l4_len;
-        sum = sum_bytes(sum, l4, 6);
-        sum = sum_bytes(sum, l4 + 8, (size_t)l4_len - 8);
-    } else {
-        sum = 0;
-        sum = sum_bytes(sum, ip + 12, 4);
-        sum = sum_bytes(sum, ip + 16, 4);
-        sum += (uint32_t)IPPROTO_TCP;
-        sum += l4_len;
-        sum = sum_bytes(sum, l4, 16);
-        sum = sum_bytes(sum, l4 + 18, (size_t)l4_len - 18);
-    }
-    while (sum >> 16)
-        sum = (sum & 0xffffu) + (sum >> 16);
-    checksum = (uint16_t)~sum;
-    if (checksum == 0)
-        checksum = 0xffff;
-    if (proto == IPPROTO_UDP)
-        wr16(l4 + 6, checksum);
-    else
-        wr16(l4 + 16, checksum);
 }
 
 static uint16_t frame_l4_len(const uint8_t *ip, const uint8_t *l4,
