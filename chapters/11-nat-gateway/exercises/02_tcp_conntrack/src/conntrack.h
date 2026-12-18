@@ -173,6 +173,8 @@ enum ct_outbound_status {
  * with nat_allocate_port(), fill original/reply/nat/state, insert the entry,
  * then call ct_update(). On failure release a reserved slot with ct_remove().
  * Set *entry_out on HIT/CREATED; leave it NULL on DROP.
+ * packet_id is only used by the reference trace/debug patch; student logic
+ * should ignore it.
  */
 enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
                                     uint8_t tcp_flags, uint32_t wan_ip,
@@ -183,6 +185,8 @@ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
  * Inbound conntrack decision. Look up reply; on hit call ct_update() with
  * CT_DIR_REPLY and return the entry so the caller can do reverse NAT. On
  * miss return NULL without creating a new entry.
+ * packet_id is only used by the reference trace/debug patch; student logic
+ * should ignore it.
  */
 struct conntrack_entry *ct_inbound(const struct flow_tuple *reply,
                                    uint8_t tcp_flags, uint64_t now_ms,

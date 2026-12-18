@@ -15,7 +15,7 @@
  
  static bool tcp_initial_syn(uint8_t flags)
  {
-@@ -10,19 +18,144 @@
+@@ -10,20 +18,144 @@
             (flags & CT_TCP_FIN) == 0;
  }
  
@@ -149,6 +149,7 @@
                                      uint64_t now_ms, uint32_t packet_id,
                                      struct conntrack_entry **entry_out)
  {
+-    /* Trace/debug only; does not affect conntrack decisions. */
 -    (void)packet_id;
      if (entry_out != NULL)
          *entry_out = NULL;
@@ -162,7 +163,7 @@
          if (entry_out != NULL)
              *entry_out = e;
          return CT_OUTBOUND_HIT;
-@@ -37,8 +170,18 @@
+@@ -38,8 +170,18 @@
          return CT_OUTBOUND_DROP_TABLE_FULL;
  
      uint16_t port = 0;
@@ -183,7 +184,7 @@
          ct_remove(e);
          return CT_OUTBOUND_DROP_PORT;
      }
-@@ -56,7 +199,8 @@
+@@ -57,7 +199,8 @@
      e->reply_fin_seen = false;
  
      ct_insert(e);
@@ -193,10 +194,11 @@
      if (entry_out != NULL)
          *entry_out = e;
      return CT_OUTBOUND_CREATED;
-@@ -68,12 +212,12 @@
+@@ -69,13 +212,12 @@
                                     uint8_t tcp_flags, uint64_t now_ms,
                                     uint32_t packet_id)
  {
+-    /* Trace/debug only; does not affect conntrack decisions. */
 -    (void)packet_id;
      struct conntrack_entry *e = ct_lookup_reply(reply);
 +    trace_ct_lookup(packet_id, CT_DIR_REPLY, reply, e != NULL, e);

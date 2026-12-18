@@ -27,6 +27,7 @@ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
     (void)tcp_flags;
     (void)wan_ip;
     (void)now_ms;
+    /* Trace/debug only; does not affect conntrack decisions. */
     (void)packet_id;
     if (entry_out != NULL)
         *entry_out = NULL;
@@ -47,6 +48,7 @@ struct conntrack_entry *ct_inbound(const struct flow_tuple *reply,
     (void)reply;
     (void)tcp_flags;
     (void)now_ms;
+    /* Trace/debug only; does not affect conntrack decisions. */
     (void)packet_id;
     return NULL;
 }
