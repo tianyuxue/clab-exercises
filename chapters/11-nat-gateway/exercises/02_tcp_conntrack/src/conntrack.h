@@ -17,18 +17,18 @@
 
 /* @view ct_state */
 enum ct_state {
-    CT_UDP,
-    CT_NEW,
-    CT_ESTABLISHED,
-    CT_FIN_SEEN,
-    CT_CLOSED,
-    CT_RESET,
+    CT_STATE_UDP,
+    CT_STATE_NEW,
+    CT_STATE_ESTABLISHED,
+    CT_STATE_FIN_SEEN,
+    CT_STATE_CLOSED,
+    CT_STATE_RESET,
 };
 /* @endview */
 
-enum ct_dir {
-    CT_DIR_ORIGINAL,
-    CT_DIR_REPLY,
+enum ct_direction {
+    CT_DIRECTION_ORIGINAL,
+    CT_DIRECTION_REPLY,
 };
 
 /*
@@ -134,25 +134,25 @@ int ct_snapshot(struct conntrack_entry *out, int max);
 /* Student-implemented conntrack decision and state logic. */
 
 /*
- * Update state and timers for one packet on entry e. dir names the packet
+ * Update state and timers for one packet on entry e. direction names the packet
  * direction, tcp_flags is the TCP flags byte (ignored for UDP). Refresh
  * last_seen_ms = now_ms and expires_at_ms = now_ms + ct_timeout_ms(e) using
  * the state after any transition. UDP only refreshes timers. For TCP:
- *   - RST -> CT_RESET;
- *   - FIN in dir sets that direction's fin flag; one FIN -> CT_FIN_SEEN,
- *     both FIN flags -> CT_CLOSED;
- *   - reply-direction SYN+ACK on CT_NEW -> CT_ESTABLISHED;
+ *   - RST -> CT_STATE_RESET;
+ *   - FIN in direction sets that direction's fin flag; one FIN -> CT_STATE_FIN_SEEN,
+ *     both FIN flags -> CT_STATE_CLOSED;
+ *   - reply-direction SYN+ACK on CT_STATE_NEW -> CT_STATE_ESTABLISHED;
  *   - retransmitted SYN and data/ACK keep the state, only refresh.
  * Return true when state or either FIN bit changed, false for timestamp-only
  * refresh or an invalid entry.
  */
-bool ct_update(struct conntrack_entry *e, enum ct_dir dir, uint8_t tcp_flags,
+bool ct_update(struct conntrack_entry *e, enum ct_direction direction, uint8_t tcp_flags,
                uint64_t now_ms);
 
 /*
  * Return the timeout in milliseconds for the entry's protocol and current
- * state: CT_UDP -> udp_sec; CT_NEW -> syn_sec; CT_ESTABLISHED -> est_sec;
- * CT_FIN_SEEN -> fin_sec; CT_CLOSED -> closed_sec; CT_RESET -> rst_sec.
+ * state: CT_STATE_UDP -> udp_sec; CT_STATE_NEW -> syn_sec; CT_STATE_ESTABLISHED -> est_sec;
+ * CT_STATE_FIN_SEEN -> fin_sec; CT_STATE_CLOSED -> closed_sec; CT_STATE_RESET -> rst_sec.
  * Return 0 for NULL.
  */
 uint32_t ct_timeout_ms(const struct conntrack_entry *e);
@@ -183,7 +183,7 @@ enum ct_outbound_status ct_outbound(const struct flow_tuple *original,
 
 /*
  * Inbound conntrack decision. Look up reply; on hit call ct_update() with
- * CT_DIR_REPLY and return the entry so the caller can do reverse NAT. On
+ * CT_DIRECTION_REPLY and return the entry so the caller can do reverse NAT. On
  * miss return NULL without creating a new entry.
  * packet_id is only used by the reference trace/debug patch; student logic
  * should ignore it.

@@ -57,25 +57,25 @@
 +static const char *ct_state_name(enum ct_state state)
 +{
 +    switch (state) {
-+    case CT_UDP:
-+        return "CT_UDP";
-+    case CT_NEW:
-+        return "CT_NEW";
-+    case CT_ESTABLISHED:
-+        return "CT_ESTABLISHED";
-+    case CT_FIN_SEEN:
-+        return "CT_FIN_SEEN";
-+    case CT_CLOSED:
-+        return "CT_CLOSED";
-+    case CT_RESET:
-+        return "CT_RESET";
++    case CT_STATE_UDP:
++        return "CT_STATE_UDP";
++    case CT_STATE_NEW:
++        return "CT_STATE_NEW";
++    case CT_STATE_ESTABLISHED:
++        return "CT_STATE_ESTABLISHED";
++    case CT_STATE_FIN_SEEN:
++        return "CT_STATE_FIN_SEEN";
++    case CT_STATE_CLOSED:
++        return "CT_STATE_CLOSED";
++    case CT_STATE_RESET:
++        return "CT_STATE_RESET";
 +    }
 +    return "CT_UNKNOWN";
 +}
 +
-+static const char *ct_dir_name(enum ct_dir dir)
++static const char *ct_direction_name(enum ct_direction direction)
 +{
-+    return dir == CT_DIR_ORIGINAL ? "orig" : "reply";
++    return direction == CT_DIRECTION_ORIGINAL ? "orig" : "reply";
 +}
 +
 +static int ct_entry_id(const struct conntrack_entry *e)
@@ -85,13 +85,13 @@
 +    return (int)(e - ct_entries) + 1;
 +}
 +
-+static void trace_ct_lookup(uint32_t id, enum ct_dir dir,
++static void trace_ct_lookup(uint32_t id, enum ct_direction direction,
 +                            const struct flow_tuple *tuple, bool hit,
 +                            const struct conntrack_entry *e)
 +{
 +    trace_event("ct_lookup", "ct-lookup");
 +    trace_field_int("id", (long long)id);
-+    trace_field_str("dir", ct_dir_name(dir));
++    trace_field_str("dir", ct_direction_name(direction));
 +    trace_tuple_field("tuple", tuple);
 +    trace_field_bool("hit", hit);
 +    trace_field_int("entry_id", (long long)ct_entry_id(e));
@@ -112,14 +112,14 @@
 +    trace_commit();
 +}
 +
-+static void trace_ct_state(uint32_t id, enum ct_dir dir,
++static void trace_ct_state(uint32_t id, enum ct_direction direction,
 +                           enum ct_state old_state,
 +                           const struct conntrack_entry *e)
 +{
 +    trace_event("ct_state", "ct-state");
 +    trace_field_int("id", (long long)id);
 +    trace_field_int("entry_id", (long long)ct_entry_id(e));
-+    trace_field_str("dir", ct_dir_name(dir));
++    trace_field_str("dir", ct_direction_name(direction));
 +    trace_field_str("old_state", ct_state_name(old_state));
 +    trace_field_str("new_state", ct_state_name(e->state));
 +    trace_field_bool("original_fin_seen", e->original_fin_seen);
@@ -127,7 +127,7 @@
 +    trace_commit();
 +}
 +
-+static void trace_ct_apply_update(struct conntrack_entry *e, enum ct_dir dir,
++static void trace_ct_apply_update(struct conntrack_entry *e, enum ct_direction direction,
 +                                  uint8_t tcp_flags, uint64_t now_ms,
 +                                  uint32_t id)
 +{
@@ -135,11 +135,11 @@
 +    bool old_original_fin = e->original_fin_seen;
 +    bool old_reply_fin = e->reply_fin_seen;
 +
-+    ct_update(e, dir, tcp_flags, now_ms);
++    ct_update(e, direction, tcp_flags, now_ms);
 +    if (old_state != e->state ||
 +        old_original_fin != e->original_fin_seen ||
 +        old_reply_fin != e->reply_fin_seen) {
-+        trace_ct_state(id, dir, old_state, e);
++        trace_ct_state(id, direction, old_state, e);
 +    }
 +}
 +
@@ -156,10 +156,10 @@
          *entry_out = NULL;
  
      struct conntrack_entry *e = ct_lookup_original(original);
-+    trace_ct_lookup(packet_id, CT_DIR_ORIGINAL, original, e != NULL, e);
++    trace_ct_lookup(packet_id, CT_DIRECTION_ORIGINAL, original, e != NULL, e);
      if (e != NULL) {
--        ct_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms);
-+        trace_ct_apply_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms,
+-        ct_update(e, CT_DIRECTION_ORIGINAL, tcp_flags, now_ms);
++        trace_ct_apply_update(e, CT_DIRECTION_ORIGINAL, tcp_flags, now_ms,
 +                              packet_id);
          if (entry_out != NULL)
              *entry_out = e;
@@ -189,9 +189,9 @@
      e->reply_fin_seen = false;
  
      ct_insert(e);
--    ct_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms);
+-    ct_update(e, CT_DIRECTION_ORIGINAL, tcp_flags, now_ms);
 +    trace_ct_create(packet_id, e);
-+    trace_ct_apply_update(e, CT_DIR_ORIGINAL, tcp_flags, now_ms, packet_id);
++    trace_ct_apply_update(e, CT_DIRECTION_ORIGINAL, tcp_flags, now_ms, packet_id);
      if (entry_out != NULL)
          *entry_out = e;
      return CT_OUTBOUND_CREATED;
@@ -202,12 +202,12 @@
 -    /* Trace/debug only; does not affect conntrack decisions. */
 -    (void)packet_id;
      struct conntrack_entry *e = ct_lookup_reply(reply);
-+    trace_ct_lookup(packet_id, CT_DIR_REPLY, reply, e != NULL, e);
++    trace_ct_lookup(packet_id, CT_DIRECTION_REPLY, reply, e != NULL, e);
      if (e == NULL)
          return NULL;
  
--    ct_update(e, CT_DIR_REPLY, tcp_flags, now_ms);
-+    trace_ct_apply_update(e, CT_DIR_REPLY, tcp_flags, now_ms, packet_id);
+-    ct_update(e, CT_DIRECTION_REPLY, tcp_flags, now_ms);
++    trace_ct_apply_update(e, CT_DIRECTION_REPLY, tcp_flags, now_ms, packet_id);
      return e;
  }
  /* @endview */

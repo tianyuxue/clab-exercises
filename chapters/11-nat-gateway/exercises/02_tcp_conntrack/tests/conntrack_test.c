@@ -123,7 +123,7 @@ static int test_lookup_insert_remove_both_indexes(void)
     struct conntrack_entry snap[4];
 
     reset_ct();
-    e = new_entry(IPPROTO_TCP, CT_NEW, 42000, 42000);
+    e = new_entry(IPPROTO_TCP, CT_STATE_NEW, 42000, 42000);
     CHECK(e != NULL);
     orig_key = e->original;
     reply_key = e->reply;
@@ -149,17 +149,17 @@ static int test_udp_touch_timeout(void)
     struct conntrack_entry *e;
 
     reset_ct();
-    e = new_entry(IPPROTO_UDP, CT_UDP, 41000, 41000);
+    e = new_entry(IPPROTO_UDP, CT_STATE_UDP, 41000, 41000);
     CHECK(e != NULL);
     ct_insert(e);
 
-    ct_update(e, CT_DIR_ORIGINAL, 0, 1000);
-    CHECK(e->state == CT_UDP);
+    ct_update(e, CT_DIRECTION_ORIGINAL, 0, 1000);
+    CHECK(e->state == CT_STATE_UDP);
     CHECK(e->last_seen_ms == 1000);
     CHECK(e->expires_at_ms == 6000);
 
-    ct_update(e, CT_DIR_REPLY, 0, 3000);
-    CHECK(e->state == CT_UDP);
+    ct_update(e, CT_DIRECTION_REPLY, 0, 3000);
+    CHECK(e->state == CT_STATE_UDP);
     CHECK(e->last_seen_ms == 3000);
     CHECK(e->expires_at_ms == 8000);
     return 0;
@@ -172,21 +172,21 @@ static int test_tcp_state_machine(void)
     struct flow_tuple reply_key;
 
     reset_ct();
-    e = new_entry(IPPROTO_TCP, CT_NEW, 42000, 42000);
+    e = new_entry(IPPROTO_TCP, CT_STATE_NEW, 42000, 42000);
     CHECK(e != NULL);
     orig_key = e->original;
     reply_key = e->reply;
     ct_insert(e);
 
     /* Reply SYN-ACK completes the handshake. */
-    CHECK(ct_update(e, CT_DIR_REPLY, CT_TCP_SYN | CT_TCP_ACK, 2000));
-    CHECK(e->state == CT_ESTABLISHED);
+    CHECK(ct_update(e, CT_DIRECTION_REPLY, CT_TCP_SYN | CT_TCP_ACK, 2000));
+    CHECK(e->state == CT_STATE_ESTABLISHED);
     CHECK(e->last_seen_ms == 2000);
     CHECK(e->expires_at_ms == 2000 + 30000);
 
     /* One direction FIN moves to FIN_SEEN and keeps the entry. */
-    CHECK(ct_update(e, CT_DIR_ORIGINAL, CT_TCP_FIN | CT_TCP_ACK, 3000));
-    CHECK(e->state == CT_FIN_SEEN);
+    CHECK(ct_update(e, CT_DIRECTION_ORIGINAL, CT_TCP_FIN | CT_TCP_ACK, 3000));
+    CHECK(e->state == CT_STATE_FIN_SEEN);
     CHECK(e->original_fin_seen);
     CHECK(!e->reply_fin_seen);
     CHECK(e->last_seen_ms == 3000);
@@ -195,8 +195,8 @@ static int test_tcp_state_machine(void)
     CHECK(ct_lookup_reply(&reply_key) == e);
 
     /* The second FIN closes the connection. */
-    CHECK(ct_update(e, CT_DIR_REPLY, CT_TCP_FIN | CT_TCP_ACK, 4000));
-    CHECK(e->state == CT_CLOSED);
+    CHECK(ct_update(e, CT_DIRECTION_REPLY, CT_TCP_FIN | CT_TCP_ACK, 4000));
+    CHECK(e->state == CT_STATE_CLOSED);
     CHECK(e->original_fin_seen);
     CHECK(e->reply_fin_seen);
     CHECK(e->last_seen_ms == 4000);
@@ -213,21 +213,21 @@ static int test_syn_retransmit_keeps_entry(void)
     struct conntrack_entry snap[4];
 
     reset_ct();
-    e = new_entry(IPPROTO_TCP, CT_NEW, 42000, 42000);
+    e = new_entry(IPPROTO_TCP, CT_STATE_NEW, 42000, 42000);
     CHECK(e != NULL);
     orig_key = e->original;
     ct_insert(e);
 
-    /* Initial SYN refreshes timers and stays CT_NEW. */
-    CHECK(!ct_update(e, CT_DIR_ORIGINAL, CT_TCP_SYN, 1000));
-    CHECK(e->state == CT_NEW);
+    /* Initial SYN refreshes timers and stays CT_STATE_NEW. */
+    CHECK(!ct_update(e, CT_DIRECTION_ORIGINAL, CT_TCP_SYN, 1000));
+    CHECK(e->state == CT_STATE_NEW);
     CHECK(e->last_seen_ms == 1000);
     CHECK(e->expires_at_ms == 1000 + 3000);
 
     /* A retransmitted SYN must find the same entry instead of making a new one. */
     CHECK(ct_lookup_original(&orig_key) == e);
-    CHECK(!ct_update(e, CT_DIR_ORIGINAL, CT_TCP_SYN, 2000));
-    CHECK(e->state == CT_NEW);
+    CHECK(!ct_update(e, CT_DIRECTION_ORIGINAL, CT_TCP_SYN, 2000));
+    CHECK(e->state == CT_STATE_NEW);
     CHECK(e->last_seen_ms == 2000);
     CHECK(e->expires_at_ms == 2000 + 3000);
     CHECK(ct_snapshot(snap, 4) == 1);
@@ -240,14 +240,14 @@ static int test_tcp_rst(void)
     struct flow_tuple orig_key;
 
     reset_ct();
-    e = new_entry(IPPROTO_TCP, CT_NEW, 42001, 42001);
+    e = new_entry(IPPROTO_TCP, CT_STATE_NEW, 42001, 42001);
     CHECK(e != NULL);
     orig_key = e->original;
     ct_insert(e);
 
-    CHECK(ct_update(e, CT_DIR_REPLY, CT_TCP_SYN | CT_TCP_ACK, 1000));
-    CHECK(ct_update(e, CT_DIR_ORIGINAL, CT_TCP_RST, 5000));
-    CHECK(e->state == CT_RESET);
+    CHECK(ct_update(e, CT_DIRECTION_REPLY, CT_TCP_SYN | CT_TCP_ACK, 1000));
+    CHECK(ct_update(e, CT_DIRECTION_ORIGINAL, CT_TCP_RST, 5000));
+    CHECK(e->state == CT_STATE_RESET);
     CHECK(e->last_seen_ms == 5000);
     CHECK(e->expires_at_ms == 5000 + 2000);
     CHECK(ct_timeout_ms(e) == 2000);
@@ -263,12 +263,12 @@ static int test_expire_removes_both_indexes(void)
     struct conntrack_entry snap[4];
 
     reset_ct();
-    e = new_entry(IPPROTO_UDP, CT_UDP, 41000, 41000);
+    e = new_entry(IPPROTO_UDP, CT_STATE_UDP, 41000, 41000);
     CHECK(e != NULL);
     orig_key = e->original;
     reply_key = e->reply;
     ct_insert(e);
-    ct_update(e, CT_DIR_ORIGINAL, 0, 1000);
+    ct_update(e, CT_DIRECTION_ORIGINAL, 0, 1000);
     CHECK(e->expires_at_ms == 6000);
 
     ct_expire(5999);
@@ -291,19 +291,19 @@ static int test_timeout_table(void)
     memset(&e, 0, sizeof(e));
     e.original.proto = IPPROTO_TCP;
 
-    e.state = CT_NEW;
+    e.state = CT_STATE_NEW;
     CHECK(ct_timeout_ms(&e) == 3000);
-    e.state = CT_ESTABLISHED;
+    e.state = CT_STATE_ESTABLISHED;
     CHECK(ct_timeout_ms(&e) == 30000);
-    e.state = CT_FIN_SEEN;
+    e.state = CT_STATE_FIN_SEEN;
     CHECK(ct_timeout_ms(&e) == 3000);
-    e.state = CT_CLOSED;
+    e.state = CT_STATE_CLOSED;
     CHECK(ct_timeout_ms(&e) == 3000);
-    e.state = CT_RESET;
+    e.state = CT_STATE_RESET;
     CHECK(ct_timeout_ms(&e) == 2000);
 
     e.original.proto = IPPROTO_UDP;
-    e.state = CT_UDP;
+    e.state = CT_STATE_UDP;
     CHECK(ct_timeout_ms(&e) == 5000);
     return 0;
 }

@@ -56,11 +56,11 @@ static void trace_tuple_field(const char *key, const struct flow_tuple *t)
     trace_field_str(key, buf);
 }
 
-static void trace_drop(uint32_t id, const char *dir, const char *reason)
+static void trace_drop(uint32_t id, const char *direction, const char *reason)
 {
     trace_event("nat_drop", "nat-drop");
     trace_field_int("id", (long long)id);
-    trace_field_str("dir", dir);
+    trace_field_str("dir", direction);
     trace_field_str("reason", reason);
     trace_commit();
 }

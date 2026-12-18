@@ -9,22 +9,22 @@
 ## 实现要点
 
 - **出方向决策**：`ct_outbound()` 先查 `original`；命中就 `ct_update()` 刷新并返回
-  `CT_OUTBOUND_HIT`。未命中时只允许 UDP 建 `CT_UDP`，TCP 只允许初始 SYN 建
-  `CT_NEW`（`SYN=1 && ACK=0 && RST=0 && FIN=0`），其他 TCP 返回
+  `CT_OUTBOUND_HIT`。未命中时只允许 UDP 建 `CT_STATE_UDP`，TCP 只允许初始 SYN 建
+  `CT_STATE_NEW`（`SYN=1 && ACK=0 && RST=0 && FIN=0`），其他 TCP 返回
   `CT_OUTBOUND_DROP_SYN`。新建前调用 `ct_expire(now_ms)` 和 `ct_alloc()`，再调用
   `nat_allocate_port()`；端口耗尽时用 `ct_remove(e)` 释放预留槽位。填写
   `original`、`reply = reverse(translated)`、`nat.public_ip/public_port`、初始状态和 FIN 位后
   `ct_insert()`，再调用 `ct_update()` 刷新计时，返回 `CT_OUTBOUND_CREATED`。
 - **入方向决策**：`ct_inbound()` 只查 `reply`，未命中返回 `NULL`；命中后调用
-  `ct_update(e, CT_DIR_REPLY, ...)` 并返回条目，由 `nat.c` 做反向 NAT。
-- **TCP 简化状态机**：UDP 只刷新时间；TCP 中 `RST → CT_RESET`（终止态直到超时），`FIN`
-  按方向独立置位 `original_fin_seen` / `reply_fin_seen`，单向 FIN 进入 `CT_FIN_SEEN`，
-  双向 FIN 进入 `CT_CLOSED`，`CT_NEW` 收到返回方向 SYN+ACK 进入 `CT_ESTABLISHED`；
+  `ct_update(e, CT_DIRECTION_REPLY, ...)` 并返回条目，由 `nat.c` 做反向 NAT。
+- **TCP 简化状态机**：UDP 只刷新时间；TCP 中 `RST → CT_STATE_RESET`（终止态直到超时），`FIN`
+  按方向独立置位 `original_fin_seen` / `reply_fin_seen`，单向 FIN 进入 `CT_STATE_FIN_SEEN`，
+  双向 FIN 进入 `CT_STATE_CLOSED`，`CT_STATE_NEW` 收到返回方向 SYN+ACK 进入 `CT_STATE_ESTABLISHED`；
   重传 SYN 和后续 ACK/数据保持状态。`ct_update()` 先完成状态/FIN 位变化，再按新状态刷新
   `last_seen_ms = now_ms` 和 `expires_at_ms = now_ms + ct_timeout_ms(e)`；状态或 FIN 位变化
   返回 `true`。
-- **超时表**：`CT_UDP → udp`，`CT_NEW → syn`，`CT_ESTABLISHED → est`，`CT_FIN_SEEN → fin`，
-  `CT_CLOSED → closed`，`CT_RESET → rst`；`NULL` 返回 0；结果来自 `ct_timeout_cfg`。
+- **超时表**：`CT_STATE_UDP → udp`，`CT_STATE_NEW → syn`，`CT_STATE_ESTABLISHED → est`，`CT_STATE_FIN_SEEN → fin`，
+  `CT_STATE_CLOSED → closed`，`CT_STATE_RESET → rst`；`NULL` 返回 0；结果来自 `ct_timeout_cfg`。
 - **框架脚手架**：`ct_table.c` 提供 `ct_init()`、`tuple_equal()` / `tuple_bucket()`、
   `ct_lookup_original()`、`ct_lookup_reply()`、`ct_alloc()`、`ct_insert()`、`ct_remove()`、
   `ct_expire()` 和 `ct_snapshot()`；`nat_port.c` 提供端口配置和分配；`nat.c` 负责解析、
@@ -108,10 +108,10 @@ print(s.recv(4096)); s.close()'
 
 | # | 注入点 | 预期失败 | 实测结果 |
 |---|---|---|---|
-| 1 | `ct_update()` 收到第一个 FIN 后直接 `ct_remove(e)` | TCP 正常关闭断言失败 | `verify.sh` 退出 1：h1 双向数据、trace `CT_ESTABLISHED`、trace FIN/`CT_CLOSED` 回收、trace 泄漏检查失败 |
-| 2 | `ct_update()` 忽略 `CT_TCP_RST`（不进入 `CT_RESET`） | RST 回收断言失败 | `verify.sh` 退出 1：仅 trace「记录 CT_RESET 和 RST 超时回收」失败，数据面重连仍通过（证明必须靠 trace 断言捕获） |
+| 1 | `ct_update()` 收到第一个 FIN 后直接 `ct_remove(e)` | TCP 正常关闭断言失败 | `verify.sh` 退出 1：h1 双向数据、trace `CT_STATE_ESTABLISHED`、trace FIN/`CT_STATE_CLOSED` 回收、trace 泄漏检查失败 |
+| 2 | `ct_update()` 忽略 `CT_TCP_RST`（不进入 `CT_STATE_RESET`） | RST 回收断言失败 | `verify.sh` 退出 1：仅 trace「记录 CT_STATE_RESET 和 RST 超时回收」失败，数据面重连仍通过（证明必须靠 trace 断言捕获） |
 | 3 | `ct_lookup_reply()` 只按 `proto + 公网端口` 比较，不比较完整五元组 | 错误源过滤单元测试失败 | 单元测试退出 1：`test_lookup_insert_remove_both_indexes` 在 `test_reply_lookup_full_tuple_filter` 失败（`ct_lookup_reply(&miss) == NULL`） |
-| 4 | `ct_lookup_original()` 跳过 `CT_NEW`，使重传 SYN 找不到原表项而重新建表/分配端口 | 重传 SYN 单元测试失败 | 单元测试退出 1：`test_syn_retransmit_keeps_entry`（及 `test_lookup_insert_remove_both_indexes`）在 `ct_lookup_original(&orig_key) == e` 失败 |
+| 4 | `ct_lookup_original()` 跳过 `CT_STATE_NEW`，使重传 SYN 找不到原表项而重新建表/分配端口 | 重传 SYN 单元测试失败 | 单元测试退出 1：`test_syn_retransmit_keeps_entry`（及 `test_lookup_insert_remove_both_indexes`）在 `ct_lookup_original(&orig_key) == e` 失败 |
 | 5 | `ct_insert()` 跳过 UDP 条目（UDP 不进入 Conntrack 索引） | UDP 回归断言失败 | `verify.sh` 退出 1：h1 UDP echo、h2 UDP 并发、UDP 超时重发失败；TCP 断言仍全部通过 |
 | 6 | 临时将练习框架 `nat.c` 的 `update_l4_checksum()` 置为空操作（迁移后不更新校验和） | tshark/TCP/UDP 断言失败 | `verify.sh` 退出 1：TCP 握手/echo、抓包、tshark IPv4/TCP checksum、FIN/RST、UDP echo 等数据面断言失败 |
 
@@ -126,7 +126,7 @@ print(s.recv(4096)); s.close()'
 - 孤立/非初始 TCP 报文：集成断言在 h1 用 raw socket 发送 ACK/FIN/RST/SYN-ACK 四个孤立
   报文，并在 WAN pcap 确认它们没有被 SNAT 后转发；`ct_outbound()` 负责丢弃非初始 SYN。
 - 重传 SYN：单元测试 `test_syn_retransmit_keeps_entry` 验证 `ct_lookup_original()` 命中
-  同一 `CT_NEW` 表项且不新建第二条；集成断言用 raw socket 从同一源端口连续发送两次 SYN，
+  同一 `CT_STATE_NEW` 表项且不新建第二条；集成断言用 raw socket 从同一源端口连续发送两次 SYN，
   检查 LAN/WAN pcap 中各有两个 SYN 且 WAN 公网源端口相同。
 - 表满/端口耗尽：由 `ct_outbound()` 返回 DROP 状态后由框架记录 drop trace；当前集成断言
   未构造表满或端口范围耗尽的场景。

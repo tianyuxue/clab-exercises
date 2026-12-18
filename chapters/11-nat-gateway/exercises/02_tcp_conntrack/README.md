@@ -44,7 +44,7 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 
 `src/nat.h` 保留公共 `flow_tuple` / `nat_binding` / `nat_config` 类型、
 `nat_outbound()` / `nat_inbound()` hook，以及报文字段读写、校验和、环境变量解析辅助函数；
-`src/conntrack.h` 固定了 `conntrack_entry`、`ct_state`、`ct_dir`、API 原型、常量和超时配置结构。
+`src/conntrack.h` 固定了 `conntrack_entry`、`ct_state`、`ct_direction`、API 原型、常量和超时配置结构。
 
 ## 只改一个文件：`src/conntrack.c`
 
@@ -71,19 +71,19 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 
 | 事件 | 状态变化 |
 |---|---|
-| 出方向初始 SYN（未命中新建） | `CT_NEW` |
-| 重传 SYN（已命中 `original`） | 保持 `CT_NEW`，只刷新时间 |
-| 返回方向 SYN-ACK（命中 `reply`，`CT_NEW`） | `CT_NEW → CT_ESTABLISHED` |
+| 出方向初始 SYN（未命中新建） | `CT_STATE_NEW` |
+| 重传 SYN（已命中 `original`） | 保持 `CT_STATE_NEW`，只刷新时间 |
+| 返回方向 SYN-ACK（命中 `reply`，`CT_STATE_NEW`） | `CT_STATE_NEW → CT_STATE_ESTABLISHED` |
 | 后续 ACK / 双向数据 | 保持原状态，刷新 `last_seen_ms` / `expires_at_ms` |
-| 任一方向 FIN | 置该方向 `original_fin_seen` / `reply_fin_seen`，进入 `CT_FIN_SEEN`（第一个 FIN 不删除） |
-| 双向 FIN 都出现 | `CT_FIN_SEEN → CT_CLOSED` |
-| 任一方向 RST | `→ CT_RESET`（由较短 RST 超时回收，不立即删除） |
-| UDP 任一方向 | 保持 `CT_UDP`，只刷新时间 |
+| 任一方向 FIN | 置该方向 `original_fin_seen` / `reply_fin_seen`，进入 `CT_STATE_FIN_SEEN`（第一个 FIN 不删除） |
+| 双向 FIN 都出现 | `CT_STATE_FIN_SEEN → CT_STATE_CLOSED` |
+| 任一方向 RST | `→ CT_STATE_RESET`（由较短 RST 超时回收，不立即删除） |
+| UDP 任一方向 | 保持 `CT_STATE_UDP`，只刷新时间 |
 
 `ct_update()` 的不变式：先完成状态/FIN 位变化，再设置
 `last_seen_ms = now_ms`、`expires_at_ms = now_ms + ct_timeout_ms(e)`。`ct_timeout_ms()` 根据当前
-状态选择超时：`CT_UDP → udp`、`CT_NEW → syn`、`CT_ESTABLISHED → est`、`CT_FIN_SEEN → fin`、
-`CT_CLOSED → closed`、`CT_RESET → rst`。
+状态选择超时：`CT_STATE_UDP → udp`、`CT_STATE_NEW → syn`、`CT_STATE_ESTABLISHED → est`、`CT_STATE_FIN_SEEN → fin`、
+`CT_STATE_CLOSED → closed`、`CT_STATE_RESET → rst`。
 
 ## 超时配置
 
@@ -91,14 +91,14 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 
 | 环境变量 | 含义 | 默认 | 实验值 |
 |---|---|---|---|
-| `NAT_UDP_TIMEOUT_SEC` | UDP / `CT_UDP` | 120 | 5 |
-| `NAT_TCP_SYN_TIMEOUT_SEC` | `CT_NEW` | 30 | 3 |
-| `NAT_TCP_EST_TIMEOUT_SEC` | `CT_ESTABLISHED` | 300 | 30 |
-| `NAT_TCP_FIN_TIMEOUT_SEC` | `CT_FIN_SEEN` | 30 | 3 |
-| `NAT_TCP_CLOSED_TIMEOUT_SEC` | `CT_CLOSED` | 10 | 3 |
-| `NAT_TCP_RST_TIMEOUT_SEC` | `CT_RESET` | 5 | 2 |
+| `NAT_UDP_TIMEOUT_SEC` | UDP / `CT_STATE_UDP` | 120 | 5 |
+| `NAT_TCP_SYN_TIMEOUT_SEC` | `CT_STATE_NEW` | 30 | 3 |
+| `NAT_TCP_EST_TIMEOUT_SEC` | `CT_STATE_ESTABLISHED` | 300 | 30 |
+| `NAT_TCP_FIN_TIMEOUT_SEC` | `CT_STATE_FIN_SEEN` | 30 | 3 |
+| `NAT_TCP_CLOSED_TIMEOUT_SEC` | `CT_STATE_CLOSED` | 10 | 3 |
+| `NAT_TCP_RST_TIMEOUT_SEC` | `CT_STATE_RESET` | 5 | 2 |
 
-`ct_init()` 从 `NAT_UDP_TIMEOUT_SEC` 读取 UDP / `CT_UDP` 超时（其余五个变量对应 TCP 状态），
+`ct_init()` 从 `NAT_UDP_TIMEOUT_SEC` 读取 UDP / `CT_STATE_UDP` 超时（其余五个变量对应 TCP 状态），
 结果写入 `ct_timeout_cfg`。框架里的 `nat_init()` 读取 `NAT_PORT_MIN` / `NAT_PORT_MAX` 供端口
 分配使用；它也读取 `NAT_UDP_TIMEOUT_SEC`，但 UDP 超时以 `ct_timeout_cfg` 为准。
 
@@ -111,13 +111,13 @@ srv (VLAN30) 203.0.113.10/24 ── sw:eth3     VLAN20 192.168.20.254（LAN）
 
 ## 常见坑
 
-- **TCP 非初始 SYN 也建表**：出方向未命中时，TCP 只允许 `SYN=1 && ACK=0 && RST=0 && FIN=0` 建 `CT_NEW`，孤立 ACK/FIN/RST/SYN-ACK 必须返回 `CT_OUTBOUND_DROP_SYN`。
+- **TCP 非初始 SYN 也建表**：出方向未命中时，TCP 只允许 `SYN=1 && ACK=0 && RST=0 && FIN=0` 建 `CT_STATE_NEW`，孤立 ACK/FIN/RST/SYN-ACK 必须返回 `CT_OUTBOUND_DROP_SYN`。
 - **入方向新建表项**：`ct_inbound()` 只能查 `reply` 并更新命中条目，未命中返回 `NULL`，不能创建反向映射。
 - **端口分配失败忘记释放槽位**：`ct_alloc()` 已经保留槽位，`nat_allocate_port()` 失败时必须 `ct_remove(e)` 再返回 `CT_OUTBOUND_DROP_PORT`。
 - **忘了先回收过期条目**：新建前先调用 `ct_expire(now_ms)`，否则过期条目仍占端口，可能误判端口耗尽。
-- **UDP 也用 TCP 超时**：`CT_UDP` 必须使用 UDP 超时（实验值 5 秒），不能用 SYN 的 3 秒。
-- **RST 立即删除**：RST 只把状态置为 `CT_RESET`，等待 `NAT_TCP_RST_TIMEOUT_SEC` 再回收。
-- **第一个 FIN 就删除**：必须先进入 `CT_FIN_SEEN` 并保留表项，等双向 FIN 才 `CT_CLOSED`。
+- **UDP 也用 TCP 超时**：`CT_STATE_UDP` 必须使用 UDP 超时（实验值 5 秒），不能用 SYN 的 3 秒。
+- **RST 立即删除**：RST 只把状态置为 `CT_STATE_RESET`，等待 `NAT_TCP_RST_TIMEOUT_SEC` 再回收。
+- **第一个 FIN 就删除**：必须先进入 `CT_STATE_FIN_SEEN` 并保留表项，等双向 FIN 才 `CT_STATE_CLOSED`。
 - **时间戳刷新顺序**：若先按旧状态算 `expires_at_ms` 再改状态，新状态的超时会不生效。
 
 ## 观察和验证

@@ -6,9 +6,9 @@ difficulty: 6
 timeout: 180s
 hints:
   - "出方向用 original 查 ct_lookup_original()，入方向用 reply 查 ct_lookup_reply()；新建时 reply = reverse(translated)，其中 translated 把源端替换为 (wan_ip, 公网端口)。"
-  - "ct_outbound() 未命中时，UDP 允许建 CT_UDP，TCP 只允许初始 SYN（SYN=1 && ACK=0 && RST=0 && FIN=0）建 CT_NEW；其他 TCP 报文返回 CT_OUTBOUND_DROP_SYN。"
+  - "ct_outbound() 未命中时，UDP 允许建 CT_STATE_UDP，TCP 只允许初始 SYN（SYN=1 && ACK=0 && RST=0 && FIN=0）建 CT_STATE_NEW；其他 TCP 报文返回 CT_OUTBOUND_DROP_SYN。"
   - "新建前先 ct_expire(now_ms) 再 ct_alloc()；nat_allocate_port() 失败要用 ct_remove() 释放预留槽位，最后 ct_insert() 再 ct_update()。"
-  - "UDP 只刷新时间；TCP 返回方向 SYN-ACK 进入 CT_ESTABLISHED，RST 进入 CT_RESET，单向 FIN 进入 CT_FIN_SEEN，双向 FIN 后进入 CT_CLOSED。"
+  - "UDP 只刷新时间；TCP 返回方向 SYN-ACK 进入 CT_STATE_ESTABLISHED，RST 进入 CT_STATE_RESET，单向 FIN 进入 CT_STATE_FIN_SEEN，双向 FIN 后进入 CT_STATE_CLOSED。"
   - "每次命中或新建后都按当前状态刷新 last_seen_ms 和 expires_at_ms = now + ct_timeout_ms(entry)。"
   - "ct_inbound() 只查 reply，未命中返回 NULL，不能新建条目。"
 build:
@@ -118,7 +118,7 @@ assertions:
     wait: 20s
     match:
       exit_code: 0
-    hint: 连接建立后应保持 CT_ESTABLISHED 超时（30 秒），超过 SYN 超时 3 秒后仍能双向收发；回显必须匹配客户端载荷。
+    hint: 连接建立后应保持 CT_STATE_ESTABLISHED 超时（30 秒），超过 SYN 超时 3 秒后仍能双向收发；回显必须匹配客户端载荷。
   - name: h1 TCP FIN 双向关闭并等待回收
     type: exec
     layer: data-plane
@@ -313,7 +313,7 @@ assertions:
     wait: 10s
     match:
       exit_code: 0
-    hint: 从固定源端口 42020 连续发送两次相同初始 SYN，模拟 TCP SYN 重传；第二次应命中已有 CT_NEW 表项。
+    hint: 从固定源端口 42020 连续发送两次相同初始 SYN，模拟 TCP SYN 重传；第二次应命中已有 CT_STATE_NEW 表项。
   - name: 抓包证明重传 SYN 共用同一个公网端口
     type: exec
     layer: data-plane
@@ -372,7 +372,7 @@ assertions:
     wait: 10s
     match:
       exit_code: 0
-    hint: 迁移到 Conntrack 后，UDP 出方向仍应创建 CT_UDP 表项并正确 SNAT。
+    hint: 迁移到 Conntrack 后，UDP 出方向仍应创建 CT_STATE_UDP 表项并正确 SNAT。
   - name: h2 UDP 同源端口并发回归
     type: exec
     layer: data-plane
@@ -428,7 +428,7 @@ assertions:
     wait: 15s
     match:
       exit_code: 0
-    hint: UDP 超时 5 秒后旧 CT_UDP 表项应被回收，源端口 41000 重新建表时仍能复用。
+    hint: UDP 超时 5 秒后旧 CT_STATE_UDP 表项应被回收，源端口 41000 重新建表时仍能复用。
   - name: h1 并发 TCP 连接保持并收到自己的回包
     type: exec
     layer: data-plane
